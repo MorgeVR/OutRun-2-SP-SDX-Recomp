@@ -1,4 +1,4 @@
-OUTRUN 2 SP SDX    /    TESTE DE VOLANTE 04
+OUTRUN 2 SP SDX    /    TESTE DE VOLANTE 05
 Logitech G923 • G920 • G29    /    Windows x64
 
 Comece em uma pasta nova. Mantenha sua instalação RC4 separada.
@@ -20,6 +20,12 @@ Botões e ajustes
    No menu inicial, pressione W. Na prévia, pressione B no teclado.
    Atribua Start, câmera, voltar, pausa, marcha acima, marcha abaixo,
    ficha e as duas faixas de música. Enter pula e limpa a ação atual.
+   Se o botão já estiver em uso, pressione-o de novo para transferir
+   a função. As opções de faixa trocam a música durante a corrida.
+   Com um câmbio USB separado, use K e depois H para ensinar as
+   marchas de 1 a 6. Passe pelo ponto morto entre elas. Salve com
+   Enter e escolha MT. Deixe em ponto morto ao começar e após pausar.
+   As borboletas funcionam em ponto morto. Engate para usar a alavanca.
    Esc encerra a atribuição. Na prévia, Enter salva.
    T abre os ajustes de direção, zonas mortas e forças. J seleciona
    os pedais e reinicia a calibração. K seleciona o câmbio USB e S

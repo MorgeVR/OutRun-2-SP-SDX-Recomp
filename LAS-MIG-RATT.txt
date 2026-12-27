@@ -1,4 +1,4 @@
-OUTRUN 2 SP SDX     /     RATTEST 04
+OUTRUN 2 SP SDX     /     RATTEST 05
 Windows x64, experimentell version baserad på RC4 och PR 2 + 3.
 
 KOM IGÅNG
@@ -11,7 +11,18 @@ KOM IGÅNG
 • Håll Shift vid start för att välja skärm och grafik. Testversionen
   börjar i 1080p och 60 Hz. Guidens XInput-rutor gäller handkontroller.
 
-NYTT I RATTEST 04
+NYTT I RATTEST 05
+• Vid en knappkrock visar B vilken funktion som redan har knappen.
+  Tryck igen för att flytta den eller Enter för att hoppa över
+  och rensa den aktuella funktionen. Spårbyte gäller under loppet.
+• K väljer en separat USB-spak. H lär in växlarna 1 till 6 i ordning.
+  Gå via friläge mellan växlarna. Spara med Enter. Välj MT i spelet.
+  Lägg spaken i friläge vid start och efter paus. Då styr paddlarna.
+  Med växel i tar spaken över. Koppling, sjua och back saknar stöd.
+• Tyre skid i Audio mixer justerar däcksladd. Standard är 100 %.
+  Edge motion blur finns under Scene detail och är av från början.
+
+INSTÄLLNINGAR
 • W öppnar inställningarna. Tab växlar USB-enhet om ratten saknas.
   Universalprofilen har ingen FFB. KD3 känns igen via produktnamnet.
 • J väljer pedaler i rattbasen eller en separat USB-enhet och startar

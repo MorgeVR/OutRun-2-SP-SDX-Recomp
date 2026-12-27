@@ -104,11 +104,24 @@ static const char coastGLSL[]=
 #include "or2_advanced.glsl.h"
 /* Silhouette fallback for non-temporal modes. Only touch thin
    foreground details bounded by deeper pixels on opposite sides. */
-"uniform float cutoutAA;\n"
+"uniform float cutoutAA,edgeBlur;\n"
 "void composite(){\n"
 " vec4 orig=texture(scene,uv);vec3 c=orig.rgb;\n"
 " // Above the distance fade the entire bilateral term is zero.\n"
 " float z=zAt(uv);\n"
+/* Sample the scene before HUD drawing. Preserve the central field of
+   view, reduce sky streaking and scale the shutter with vehicle speed. */
+" if(edgeBlur>0.){"
+"  vec2 ray=uv-vec2(.5,.53);"
+"  float side=smoothstep(.22,.48,abs(ray.x));"
+"  float span=edgeBlur*side*(1.-.75*smoothstep(35.,160.,z));"
+"  if(span>.00005){"
+"   vec2 stepUV=ray*span;"
+"   c=(4.*c+3.*(textureLod(scene,uv+stepUV,0.).rgb+textureLod(scene,uv-stepUV,0.).rgb)"
+"       +2.*(textureLod(scene,uv+2.*stepUV,0.).rgb+textureLod(scene,uv-2.*stepUV,0.).rgb)"
+"       +(textureLod(scene,uv+3.*stepUV,0.).rgb+textureLod(scene,uv-3.*stepUV,0.).rgb))*(1./16.);"
+"  }"
+" }\n"
 " if(cutoutAA>0.&&z>5.&&z<240.){\n"
 "  vec2 h=vec2(px.x,0.),v=vec2(0.,px.y);\n"
 "  float x=min(zAt(uv+h),zAt(uv-h)),y=min(zAt(uv+v),zAt(uv-v));\n"

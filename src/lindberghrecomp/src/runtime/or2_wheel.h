@@ -33,6 +33,7 @@ typedef struct {
  SDL_Haptic *dev;
  int id[W_COUNT],on[W_COUNT],pending;
  Uint32 asked[W_COUNT];
+ int logged[W_COUNT],status,playing;
  SDL_HapticEffect sent[W_COUNT];
 } Wheel;
 static Wheel wheels[2];
@@ -64,14 +65,15 @@ static void wheelClose(int slot){
  memset(w,0,sizeof *w);
  SDL_UnlockJoysticks();
 }
-static void wheelThreadStart(void);
+static int wheelThreadStart(void);
 static void wheelOpen(int slot){
  static const Uint16 kinds[W_COUNT]={SDL_HAPTIC_CONSTANT,SDL_HAPTIC_SPRING,SDL_HAPTIC_DAMPER,SDL_HAPTIC_SINE};
  SDL_Joystick *joy=SDL_GameControllerGetJoystick(g_pad[slot]);
  wheelClose(slot);
  /* Both split-screen windows open both pads. Only its owner drives a wheel. */
  if(split_id&&slot!=split_id-1)return;
- if(!wtPad(g_pad[slot])||!wt.gain||SDL_AtomicGet(&wheelCut))return;
+ if(!wtPad(g_pad[slot])||SDL_AtomicGet(&wheelCut))return;
+ if(!wt.gain){fprintf(stderr,"[wheel] game FFB off, driver centring unchanged\n");return;}
  if(!SDL_WasInit(SDL_INIT_HAPTIC)&&SDL_InitSubSystem(SDL_INIT_HAPTIC)){
   fprintf(stderr,"[wheel] haptics unavailable: %s\n",SDL_GetError());return;
  }
@@ -84,14 +86,17 @@ static void wheelOpen(int slot){
     wheel, expect a single force axis. Anything else keeps the rumble path. */
  unsigned can=SDL_HapticQuery(dev),need=SDL_HAPTIC_CONSTANT|SDL_HAPTIC_SPRING;
  int known=wtPad(g_pad[slot]),axes=SDL_HapticNumAxes(dev);
+ fprintf(stderr,"[wheel] device %04x:%04x, capabilities %x, axes %d, limit %d%%\n",
+   SDL_JoystickGetVendor(joy),SDL_JoystickGetProduct(joy),can,axes,wt.gain);
  if((can&need)!=need||(!known&&axes!=1)){
-  fprintf(stderr,"[wheel] player %d keeps rumble, effects %x axes %d\n",slot+1,can,axes);
+  fprintf(stderr,"[wheel] player %d steering only, effects %x axes %d\n",slot+1,can,axes);
   SDL_HapticClose(dev);return;
  }
  Wheel *w=&wheels[slot];
  SDL_LockJoysticks();
- if((can&SDL_HAPTIC_AUTOCENTER)&&SDL_HapticSetAutocenter(dev,0)<0)
-   fprintf(stderr,"[wheel] driver did not accept autocentre off\n");
+ w->status=!!(can&SDL_HAPTIC_STATUS);
+ fprintf(stderr,"[wheel] driver autocentre: %s\n",!(can&SDL_HAPTIC_AUTOCENTER)?"unknown":
+   SDL_HapticSetAutocenter(dev,0)<0?"off request failed":"off request accepted");
  for(int i=0;i<W_COUNT;i++){
   SDL_HapticEffect *e=&w->sent[i];SDL_zerop(e);
   w->id[i]=-1;
@@ -104,12 +109,11 @@ static void wheelOpen(int slot){
   w->id[i]=SDL_HapticNewEffect(dev,e);
   if(w->id[i]<0)fprintf(stderr,"[wheel] effect %d: %s\n",i,SDL_GetError());
  }
- if(w->id[W_CONSTANT]<0||w->id[W_SPRING]<0){
+ if(w->id[W_CONSTANT]<0||w->id[W_SPRING]<0||!wheelThreadStart()){
   SDL_HapticClose(dev);memset(w,0,sizeof *w);
  }else{
   w->dev=dev;
   fprintf(stderr,"[wheel] player %d force feedback, effects %d %d %d %d\n",slot+1,w->id[0],w->id[1],w->id[2],w->id[3]);
-  wheelThreadStart();
  }
  SDL_UnlockJoysticks();
 }
@@ -136,7 +140,12 @@ static void wtRetryStops(void){
  for(int k=0;k<2;k++)if(wheels[k].pending)wtHalt(&wheels[k]);
  SDL_UnlockJoysticks();
 }
-static int level(float v){return (int)lrintf(fminf(1,fmaxf(-1,v))*256)*32767/256;}
+/* Truncate toward zero. Rounding independent channels up to 1/256 used
+   to swallow small inputs and could also exceed the shared ceiling. */
+static int level(float v){return (int)(fminf(1,fmaxf(-1,v))*32767.f);}
+static int wheelStatus(Wheel *w,int i){
+ return w->status?SDL_HapticGetEffectStatus(w->dev,w->id[i]):-1;
+}
 static void wheelSet(Wheel *w,int i,const SDL_HapticEffect *e,int wanted){
  if(w->id[i]<0||w->pending||SDL_AtomicGet(&wheelCut))return;
  if(!wanted){
@@ -153,6 +162,12 @@ static void wheelSet(Wheel *w,int i,const SDL_HapticEffect *e,int wanted){
     (refresh&&SDL_HapticRunEffect(w->dev,w->id[i],1)<0)){
    fprintf(stderr,"[wheel] driver rejected effect %d, output disabled: %s\n",i,SDL_GetError());
    SDL_AtomicSet(&wheelCut,1);w->on[i]=1;wtHalt(w);return;
+ }
+ if(!w->logged[i]){
+  int playing=wheelStatus(w,i);
+  w->logged[i]=1;
+  if(playing>0)w->playing=1;
+  fprintf(stderr,"[wheel] effect %d accepted, driver status %d (1 playing, 0 idle, -1 unknown)\n",i,playing);
  }
  w->sent[i]=*e;
  if(refresh){w->on[i]=1;w->asked[i]=now;}
@@ -197,7 +212,15 @@ static int wheelTest(int slot,float strength){
   SDL_HapticEffect e=w->sent[W_SINE];
   e.periodic.magnitude=(Sint16)level(fminf(.05f,wt.gain*.01f)*unit(strength*2.5f));e.periodic.period=40;e.periodic.length=120;
   ok=!SDL_HapticUpdateEffect(w->dev,w->id[W_SINE],&e)&&!SDL_HapticRunEffect(w->dev,w->id[W_SINE],1);
-  w->on[W_SINE]=1;if(!ok)wtHalt(w);
+  int playing=ok?wheelStatus(w,W_SINE):-1;
+  fprintf(stderr,"[wheel] test pulse %.2f%%, command %s, driver status %d\n",
+    100.f*e.periodic.magnitude/32767.f,ok?"accepted":SDL_GetError(),playing);
+  /* Force the next race update to restore its own periodic effect. */
+  w->sent[W_SINE]=e;w->sent[W_SINE].periodic.length=150;
+  w->on[W_SINE]=1;w->asked[W_SINE]=SDL_GetTicks()-65;
+  if(!ok)wtHalt(w);
+  else if(playing>0)ok=3;
+  else if(!playing)ok=2;
  }
  SDL_UnlockJoysticks();
  return ok;
@@ -398,18 +421,44 @@ static void wheelExit(void){
  SDL_AtomicSet(&wheelQuit,1);SDL_SemPost(wheelWake);
  SDL_SemWaitTimeout(wheelDone,500);
 }
-static void wheelThreadStart(void){
- static int tried;if(tried++)return;
+static int wheelThreadStart(void){
+ static int started;if(started)return 1;
  wheelWake=SDL_CreateSemaphore(0);wheelDone=SDL_CreateSemaphore(0);
  SDL_Thread *t=wheelWake&&wheelDone?SDL_CreateThread(wheelThread,"Wheel",NULL):NULL;
- if(!t){fprintf(stderr,"[wheel] no thread: %s\n",SDL_GetError());return;}
- SDL_DetachThread(t);atexit(wheelExit);
+ if(!t){
+  fprintf(stderr,"[wheel] no thread: %s\n",SDL_GetError());
+  if(wheelWake)SDL_DestroySemaphore(wheelWake);
+  if(wheelDone)SDL_DestroySemaphore(wheelDone);
+  wheelWake=wheelDone=NULL;return 0;
+ }
+ SDL_DetachThread(t);atexit(wheelExit);started=1;return 1;
 }
 /* Pack1's cues for a menu's cursor, the car and course carousels, a choice. */
 void or2_cue(unsigned sheet,unsigned cue){
  if(sheet!=rd32(GVA(0x85a578c)+4))return;
  if(cue==4||cue==49||cue==50)SDL_AtomicAdd(&menuMoves,1);
  if(cue==52)SDL_AtomicAdd(&menuChoices,1);
+}
+static void wheelFeedbackHint(wchar_t *sub,int slot,int row,int result,int vibration){
+ Wheel *w=&wheels[slot];
+ SDL_LockJoysticks();
+ const wchar_t *msg=NULL;
+ if(!wtPad(g_pad[slot]))msg=L"No wheel on this seat";
+ else if(!wt.gain)msg=L"Game FFB off / Driver spring may remain";
+ else if(SDL_AtomicGet(&wheelCut))msg=L"FFB stopped / Restart to reset";
+ else if(!w->dev)msg=L"Steering only / Check runtime log";
+ else if(row==9){
+  if(!vibration)msg=L"Raise vibration master to test";
+  else if(w->id[W_SINE]<0)msg=L"Driver has no sine effect";
+  else if(result==6)msg=L"Test pulse / Driver reports playing";
+  else if(result==7)msg=L"Test pulse / Driver reports idle";
+  else if(result==1)msg=L"Test pulse sent / Status unknown";
+  else if(result==2)msg=L"Pulse failed / Check runtime log";
+  else msg=L"Short wheel pulse / 5% max";
+ }
+ if(msg)wcscpy(sub,msg);
+ else swprintf(sub,128,L"FFB %ls / Limit %d%% / F8 stops",w->playing?L"used":L"ready",wt.gain);
+ SDL_UnlockJoysticks();
 }
 static void wheel_effects(void){
  int seat=driver_id(),slot=pad_slot(seat),mode=rd32(GVA(0x8303cf4)),race=inRace();
@@ -421,13 +470,21 @@ static void wheel_effects(void){
  if(g_pad[slot]&&wheelReady(slot))s.seat[slot]=seat;
  /* On the cabinet the other seat's wheel moves too. */
  if(s.source==FEEL_ORIGINAL&&!split_id&&!current.shared&&g_pad[0]&&g_pad[!slot]&&wheelReady(!slot))s.seat[!slot]=!seat;
+ if(race&&g_frame%120==0&&getenv("OR2_PROBE")){
+  unsigned a=GVA(0x8279da0);
+  fprintf(stderr,"[ffb-probe] speed %d HUD %.1f revs %.1f\n",(int)rd32(a+0x3ac),rdss(a+0x3b0),rdss(a+0x3d4)*10);
+ }
  if((s.seat[0]<0&&s.seat[1]<0)||!focus||mode<10||retry_loading()){wheelStop();return;}
  if(race){
   unsigned car=GVA(0x8279da0);
   WheelCar c={(float)(int32_t)rd32(car+0x3ac),rdss(car+0x3d4)*10,rdss(car+0x3e4),
    (int16_t)rd16(car+0x172)*(360.f/65536),(int32_t)rd32(car+0x3c0),rd8(car+0x43b),
    rd32(car+0x404),rd32(car+0x408)};
-  if(!(c.speed>=0&&c.speed<600)||!(c.revs>=0&&c.revs<20000)){wheelStop();return;}
+  if(!(c.speed>=0&&c.speed<600)||!(c.revs>=0&&c.revs<20000)){
+   static int reported;
+   if(!reported){fprintf(stderr,"[wheel] invalid speed %.1f or revs %.1f, suspending forces\n",c.speed,c.revs);reported=1;}
+   wheelStop();return;
+  }
   if(!(c.throttle>=0&&c.throttle<=1))c.throttle=0;
   s.car=c;
  }

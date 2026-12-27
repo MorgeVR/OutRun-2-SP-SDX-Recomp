@@ -160,6 +160,16 @@ static int coastPass(int n,int dst,GLuint target,int src,int aux,int glow){
  coastBind(2,aux);coastBind(3,glow);
  GLuint p=n==10?dualTemporal:coast.program[n];glUseProgram(p);
  glUniform1f(glGetUniformLocation(p,"nearZ"),sceneNear());
+ if(n==2){
+  float shutter=0;
+  if(current.detail[5]&&!photoPass){
+   int kmh=(int)rd32(GVA(0x8279da0)+0x3ac);
+   if(kmh>45&&kmh<600)shutter=fminf(1.f,(kmh-45)/225.f)*current.detail[5]*.0011f;
+  }
+  glUniform1f(glGetUniformLocation(p,"edgeBlur"),shutter);
+  if(getenv("OR2_PROBE")&&current.detail[5]&&g_frame%300==0)
+    fprintf(stderr,"[motion] tick %u edge blur %d shutter %.5f\n",g_frame,current.detail[5],shutter);
+ }
  if(n==2)glUniform1f(glGetUniformLocation(p,"cutoutAA"),current.detail[3]*(current.advanced[2]?.065f:.12f));
  glUniform4f(glGetUniformLocation(p,"metrics"),1.f/w,1.f/h,w,h);
  int *a=current.fx;
@@ -221,7 +231,7 @@ static void coastDraw(void){
  if(kind!=GL_TEXTURE||face)return;
  last=g_frame;motionCopy=0;
  int *a=current.fx,*opt=current.advanced,taa=opt[2],aa=a[5]&&!taa;
- if(!(a[0]|a[1]|a[3]|a[4]|aa|a[6]|a[7]|a[8]|opt[0]|opt[1]|opt[3]|taa|current.detail[3])){
+ if(!(a[0]|a[1]|a[3]|a[4]|aa|a[6]|a[7]|a[8]|opt[0]|opt[1]|opt[3]|taa|current.detail[3]|(current.detail[5]&&!photoPass))){
    taDrawGhost();if(current.refresh&&!photoPass)flowCapture(target);return;
  }
  glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);glGetIntegerv(GL_CURRENT_PROGRAM,&old);

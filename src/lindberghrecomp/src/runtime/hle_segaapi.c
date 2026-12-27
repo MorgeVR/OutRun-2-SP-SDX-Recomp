@@ -73,7 +73,7 @@ static float    g_io[8] = { 1, 1, 1, 1, 1, 1, 1, 1 };
 
 #ifdef HAVE_MIXER
 static SDL_mutex *g_lock;
-static SDL_atomic_t busGain[4],songActive;
+static SDL_atomic_t busGain[5],songActive;
 static SDL_atomic_t voiceMask[32];
 /* SoundPlay selects one of 32 reusable cue players. Bank 3..6 and
    bank 8 are the five VOICE sheets of SDX 1.003. */
@@ -83,8 +83,9 @@ void or2_cue_bank(unsigned player,unsigned bank){
   if(getenv("OR2_PROBE"))fprintf(stderr,"[cue] player %u bank %u owner %x\n",player,bank,rd32(GVA(0x085a56e0)+4*player));
  }
 }
-void or2_mix_levels(int music,int engine,int fx,int voice){
- if(getenv("OR2_PROBE"))fprintf(stderr,"[mixer] music %d engine %d voices %d effects %d\n",music,engine,voice,fx);
+void or2_mix_levels(int music,int engine,int fx,int voice,int skid){
+ if(getenv("OR2_PROBE"))fprintf(stderr,"[mixer] music %d engine %d voices %d effects %d skid %d\n",music,engine,voice,fx,skid);
+ SDL_AtomicSet(&busGain[4],(fx*skid+50)/100);
  SDL_AtomicSet(&busGain[0],music);SDL_AtomicSet(&busGain[1],engine);SDL_AtomicSet(&busGain[2],fx);SDL_AtomicSet(&busGain[3],voice);
 }
 void or2_music_active(int on){SDL_AtomicSet(&songActive,on);}
@@ -97,6 +98,9 @@ static int voice_bus(uint32_t user){
    uint32_t owner=rd32(user+0x64);
    for(int i=0;owner&&i<32;i++)
     if(owner==rd32(GVA(0x085a56e0)+i*4))return SDL_AtomicGet(&voiceMask[i])?3:2;
+   /* SDX PlaySkid uses ICS player 3. Players 4/5 handle the road
+      surface and must remain audible with tyre squeal turned down. */
+   if(owner&&owner==rd32(GVA(0x085a576c)))return 4;
    if(owner&&(owner==rd32(GVA(0x085a5760))||owner==rd32(GVA(0x085a5764))))return 1;
  }
  return 2;
@@ -164,7 +168,7 @@ static void mix(void *ud, Uint8 *stream, int len)
     mixed_frames += (unsigned)frames;
     memset(stream, 0, (size_t)len);
     LOCK();
-    float gain[4];for(int i=0;i<4;i++)gain[i]=SDL_AtomicGet(&busGain[i])*.01f;
+    float gain[5];for(int i=0;i<5;i++)gain[i]=SDL_AtomicGet(&busGain[i])*.01f;
     radioMix(out,frames,gain[0]*.63f);
     if(!SDL_AtomicGet(&songActive))gain[0]=gain[2];
     else if(deck.wanted)gain[0]=0;

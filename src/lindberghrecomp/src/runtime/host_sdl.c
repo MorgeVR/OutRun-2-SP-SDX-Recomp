@@ -548,12 +548,14 @@ static void track_poll(int slot,int sync){
 }
 static SDL_Joystick *wtLever;
 static int wtLeverArmed;
+static WTGate wtGate;
 static void wtCloseLever(void){
  if(wtLever)SDL_JoystickClose(wtLever);
- wtLever=NULL;wtLeverArmed=0;
+ wtLever=NULL;wtLeverArmed=0;wtGate=(WTGate){0};
 }
-static int wtReadLever(SDL_GameController *p){
- if(!wtActive||!wt.lever[0]||!wtPad(p)){wtLeverArmed=0;return 0;}
+static int wtReadLever(SDL_GameController *p,int *block){
+ *block=0;
+ if(!wtActive||(!wt.lever[0]&&!wt.gate[0])||!wtPad(p)){wtLeverArmed=0;wtGate=(WTGate){0};return 0;}
  if(wtLever&&!SDL_JoystickGetAttached(wtLever))wtCloseLever();
  if(!wtLever){
    static Uint32 next;
@@ -562,6 +564,11 @@ static int wtReadLever(SDL_GameController *p){
    next=now+1000;wtLever=*wt.shifter?wtOpenGuid(wt.shifter):wtOpenLever();
    if(!wtLever)return 0;
    fprintf(stderr,"[wheel] USB shifter connected, %d buttons\n",SDL_JoystickNumButtons(wtLever));
+ }
+ if(wt.gate[0]){
+   unsigned car=GVA(0x8279da0);
+   int active=inRace()&&!g_pause_requested&&!notice_active()&&wtForeground()&&rd8(car+12)==1;
+   return wtGateStep(&wtGate,wtGateRead(wtLever,&wt),(int)rd32(car+0x3c0),active,g_frame,block);
  }
  int balancing=rd32(GVA(0x8303cf4))==10&&pedal(p,1)>16000;
  return wtLeverStep(wtLever,&wt,(inRace()||balancing)&&!g_pause_requested&&!notice_active(),&wtLeverArmed);
@@ -578,7 +585,8 @@ static void pad_poll(void)
         if (g_pad[i]) {
             unsigned b = pad_bits(g_pad[i], &coin,noticeConsumed[i]);
             if(i==pad_slot(driver_id())){
-                int shift=wtReadLever(g_pad[i]);
+                int block,shift=wtReadLever(g_pad[i],&block);
+                if(block)b&=~(CAB_P1_UP|CAB_P1_DOWN);
                 if(!(b&(CAB_P1_UP|CAB_P1_DOWN)))b|=shift>0?CAB_P1_UP:shift<0?CAB_P1_DOWN:0;
                 held |= b | (driver_id()?as_p2(b):0);
             }
@@ -1371,7 +1379,7 @@ int host_window_open(const char *title)
     }
 
     wtFromLauncher();
-    if(wtActive&&wt.lever[0])atexit(wtCloseLever);
+    if(wtActive&&(wt.lever[0]||wt.gate[0]))atexit(wtCloseLever);
     if(wtActive&&*wt.pedals)atexit(wtClosePedals);
     if(split_id&&getenv("OR2_PROBE")&&getenv("OR2_VIRTUAL")){
       for(int i=0;i<2;i++){
@@ -2673,8 +2681,7 @@ static int hotd4_pause_loop(int w, int h)
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glDrawBuffer(GL_BACK);
     pause_texture_setup(menu.panel);
-    wtLeverArmed=0;
-    stop_motors();testResult=0;
+    stop_motors();wtLeverArmed=0;wtGate=(WTGate){0};testResult=0;
     int entryTAA=0;
     canRetry=inRace()&&(!pair||pair->racing[2-split_id]);canReturn=getenv("OR2_LAUNCHED")!=NULL;returnChoice=0;
     if(!split_id){load_book();save_book();}draft=current;page=lostPads()?RESCUE:HOME;row=orListen=saveError=0;
@@ -2868,14 +2875,14 @@ static int hotd4_pause_loop(int w, int h)
                 if(page==COAST)coastPreset(&draft,draft.style);
                 if(page==VIDEO){draft.resolution=defaults.resolution;draft.bloom=draft.sun=10;selectAA(raceAA(&defaults));draft.af=4;draft.reflect=2;draft.display=defaults.display;draft.refresh=0;}
                 if(page==ARCADE){draft.freeplay=defaults.freeplay;draft.level=defaults.level;draft.bonus=0;draft.region=defaults.region;draft.autoskip=defaults.autoskip;}
-                if(page==MIXER){draft.music=draft.motor=draft.voices=draft.effects=draft.sensitivity=100;draft.ramp=defaults.ramp;}
+                if(page==MIXER){draft.music=draft.motor=draft.voices=draft.effects=draft.skid=draft.sensitivity=100;draft.ramp=defaults.ramp;}
                 if(page==FEEDBACK){draft.force=defaults.force;draft.vibration=defaults.vibration;memcpy(draft.haptic,defaults.haptic,sizeof draft.haptic);draft.wheel=defaults.wheel;if(!pair)draft.shared=0;}
                 if(page==TUBE){draft.crt=0;draft.intensity=10;}
                 if(page==KEYS)memcpy(draft.keys,defaults.keys,sizeof draft.keys);
                 if(page==PAD){draft.dead=14;draft.stick=0;memcpy(draft.pad,defaults.pad,sizeof draft.pad);}
             }else if(select||delta){
                 int d=delta?delta:1;
-                if(page==DETAIL){if(row<5)draft.detail[row]=(draft.detail[row]+3+d)%3;}
+                if(page==DETAIL){if(row<6)draft.detail[row]=(draft.detail[row]+3+d)%3;}
                 else if(page==ADVANCED&&row<4){draft.advanced[row]=(draft.advanced[row]+4+d)%4;}
                 else if(page==COAST){
                     if(!row)coastPreset(&draft,(draft.style+4+d)%4);
@@ -2897,10 +2904,10 @@ static int hotd4_pause_loop(int w, int h)
                     if(row==3)draft.region=(draft.region+3+d)%3;
                     if(row==4)draft.autoskip^=1;
                 }else if(page==MIXER){
-                    int *values[]={&draft.music,&draft.motor,&draft.voices,&draft.effects,&draft.sensitivity,&draft.ramp};
-                    if(row<6){
-                      int lo=row==4?50:0,hi=row==4?150:row==5?20:100;
-                      int val=*values[row]+d*(row==5?1:5);
+                    int *values[]={&draft.music,&draft.motor,&draft.voices,&draft.effects,&draft.skid,&draft.sensitivity,&draft.ramp};
+                    if(row<7){
+                      int lo=row==5?50:0,hi=row==5?150:row==6?20:100;
+                      int val=*values[row]+d*(row==6?1:5);
                       *values[row]=val<lo?lo:val>hi?hi:val;
                     }
                 }else if(page==FEEDBACK){
@@ -2915,7 +2922,10 @@ static int hotd4_pause_loop(int w, int h)
                      if(e.type==SDL_CONTROLLERBUTTONDOWN)for(int i=0;i<2;i++)
                        if(g_pad[i]&&SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(g_pad[i]))==e.cbutton.which)slot=i;
                      if(row==10)testResult=!draft.haptic[4]?5:impulse(slot,.065f*draft.haptic[4],.065f*draft.haptic[4],320)?3:4;
-                     else if(wheelReady(slot))testResult=wheelTest(slot,.04f*draft.vibration)?1:2;
+                     else if(wheelReady(slot)){
+                       int pulseState=wheelTest(slot,.04f*draft.vibration);
+                       testResult=pulseState==3?6:pulseState==2?7:pulseState?1:2;
+                     }
                      else testResult=pulse(slot,.065f*draft.force,.065f*draft.vibration,320)?1:2;
                      fprintf(stderr,"[rumble] pad %d test %d\n",slot+1,testResult);
                     }
@@ -3005,12 +3015,12 @@ static void frame_gl(void *arg)
     if(pair)InterlockedExchange(&pair->racing[split_id-1],inRace());
     split_log();taEnd(rd32(GVA(0x8303cf4)));driver_tick();finish_pair();if(!split_id)record_frame();
     if(pair&&pair->rate)current.refresh=pair->rate==120;
-    if(pair&&pair->details){LONG d=pair->details;for(int j=0;j<5;j++)current.detail[j]=(d>>(2*j))&3;}
+    if(pair&&pair->details){LONG d=pair->details;for(int j=0;j<6;j++)current.detail[j]=(d>>(2*j))&3;}
     sceneUpdate();radioTick();or2_sink_poll(0);
     if(getenv("OR2_PROBE")&&g_frame%300==0)fprintf(stderr,"[arcade-test] frame %u mode %u region %u credit %u timer %u score %u speed %u\n",g_frame,rd32(GVA(0x8303cf4)),rd32(GVA(0x826a9fc)),rd8(GVA(0x89498df)),rd32(GVA(0x830b748)),scorePeak,book.peak);
     if(course_loading())coastPrepare();
     if(lostPads()||g_pause_requested)stop_motors();else{drive_effects();wheel_effects();}
-    flowInterpose();
+    flowInterpose();flowReport();
     if(bootDisplay==1||or2_target||activeRes>=6||current.aa||(current.crt&&current.intensity)||or2_w!=or2_display_w||or2_h!=or2_display_h)drawOutput(0);
     if(getenv("OR2_PROBE")&&g_frame%90==0&&rd32(GVA(0x8303cf4))==13)
         fprintf(stderr,"[load] f%u seq%ld state%u file%u timer%u\n",g_frame,serial,rd32(GVA(0x8303fe8)),rd32(GVA(0x8303ff0)),rd32(GVA(0x8303cfc)));

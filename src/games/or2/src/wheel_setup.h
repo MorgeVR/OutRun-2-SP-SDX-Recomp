@@ -2,7 +2,7 @@
    through the whole workflow even before a controller mapping exists. */
 typedef struct {
  WTProfile p;int model,tune,line,pn,pr[WT_AXES],po[WT_AXES];wchar_t pedalName[85],leverName[85];int stage,n,origin[WT_AXES],raw[WT_AXES];
- int button,leverStep,leverFirst,leverConnected,slot,saved;
+ int button,conflict,gateStep,assigned[6],leverStep,leverFirst,leverConnected,slot,saved;
  const wchar_t *notice;
 } WTDraft;
 /* A short, local scan report for issue #5. Do not log device names,
@@ -15,7 +15,7 @@ static void wtReport(int selected, SDL_Joystick *js){
  if(!f)return;
  SDL_version version;SDL_GetVersion(&version);
  int count=SDL_NumJoysticks();
- fprintf(f,"SDX Wheel Test 04 / SDL %u.%u.%u / devices=%d\n",
+ fprintf(f,"SDX Wheel Test 05 / SDL %u.%u.%u / devices=%d\n",
    version.major,version.minor,version.patch,count);
  for(int i=0;i<count;i++){
    fprintf(f,"Device %d VID=%04x PID=%04x model=%d gamepad=%d%s\n",i,
@@ -51,7 +51,7 @@ static void wtDrafts(WTDraft drafts[WT_SLOTS],WTDraft *d,const char *g,int n){
  *d=drafts[b.selected];
 }
 static void wtSwitch(WTDraft drafts[WT_SLOTS],WTDraft *d,int i){
- if((unsigned)i>=WT_SLOTS||i==d->slot||d->button>=0||d->leverStep)return;
+ if((unsigned)i>=WT_SLOTS||i==d->slot||d->button>=0||d->leverStep||d->gateStep)return;
  drafts[d->slot]=*d;
  WTDraft *next=&drafts[i];
  if(!next->stage&&!(next->saved&(1<<i))&&d->stage==5){
@@ -98,7 +98,7 @@ static void wtAdjust(WTDraft *d,int dir){
 }
 static void wtTuneDraw(HDC dc,WTDraft *d){
  WTProfile *p=&d->p;
- const wchar_t *names[]={L"Steering range",L"Steering dead zone",L"Pedal dead zone",L"Centring",L"Damping",L"FFB limit"};
+ const wchar_t *names[]={L"Steering range",L"Steering dead zone",L"Pedal dead zone",L"Centring",L"Damping",L"Game FFB limit"};
  int v[]={p->range,p->steerDead,p->pedalDead,p->spring,p->damper,p->gain};
  wchar_t text[88];swprintf(text,88,L"%hs",wtPreset(d->model)->name);
  fit(dc,84,237,24,485,ICE,text);
@@ -110,7 +110,7 @@ static void wtTuneDraw(HDC dc,WTDraft *d){
    label(dc,439,y+5,18,0,on?NAVY:ICE,i==5&&!v[i]?(d->model==WT_GENERIC?L"Unavailable":L"<   Off   >"):text);
  }
  fit(dc,86,553,18,478,ICE,d->line==0?L"50% reaches full lock in half the calibrated travel.":
-   d->line==5?L"F8 cuts game forces until the next session.":L"Use the live meters to check your changes.");
+   d->line==5?(p->gain?L"20% max. F8 stops game FFB until restart.":L"Game FFB off. Driver spring may still be felt."):L"Use the live meters to check your changes.");
 }
 /* The exchange file is one plain-text slot. It carries no path, device GUID,
    force enable bit or serial. Keep locally paired devices on import. */
@@ -122,7 +122,7 @@ static int wtShare(WTDraft *d,int writing,SDL_Joystick *js){
  if(writing){
    swprintf(tmp,MAX_PATH,L"%ls.%lu.tmp",path,GetCurrentProcessId());
    FILE *f=_wfopen(tmp,L"w");if(!f)return 0;
-   fprintf(f,"SDX-Share-1 %d %d\n",d->model,!!*t.pedals);
+   fprintf(f,"SDX-Share-2 %d %d\n",d->model,!!*t.pedals);
    t.gain=0;t.pedals[0]=t.shifter[0]=0;
    if(*d->p.pedals)strcpy(t.pedals,"00000000000000000000000000000000");
    wtWriteSlot(f,&t);int ok=!ferror(f);if(fclose(f))ok=0;
@@ -139,10 +139,10 @@ static int wtShare(WTDraft *d,int writing,SDL_Joystick *js){
    while(i<len&&buf[i]>='0'&&buf[i]<='9'){if(buf[i]!='0')zero=0;i++;}
    if(i-start>8&&!(zero&&i-start==32))ok=0;
  }
- int model=0,usb=0;
+ int model=0,usb=0,version=0;
  rewind(f);t=(WTProfile){0};
- ok=ok&&fscanf(f,"SDX-Share-1 %d %d",&model,&usb)==2&&model==d->model&&usb==!!*d->p.pedals&&
-    wtReadSlot(f,&t,4)&&!t.gain&&!*t.shifter&&!!*t.pedals==usb;
+ ok=ok&&fscanf(f,"SDX-Share-%d %d %d",&version,&model,&usb)==3&&(version==1||version==2)&&model==d->model&&usb==!!*d->p.pedals&&
+    wtReadSlot(f,&t,version==2?5:4)&&!t.gain&&!*t.shifter&&!!*t.pedals==usb;
  int c;while(ok&&(c=fgetc(f))!=EOF)if(!strchr(" \r\n\t",c))ok=0;
  fclose(f);
  if(!ok||(usb&&strcmp(t.pedals,"00000000000000000000000000000000"))||!wtValid(&t,d->n)||(usb&&(t.gas>=d->pn||t.brake>=d->pn)))return 0;
@@ -192,9 +192,14 @@ static void wtCapture(WTDraft *d){
  }
  d->stage++;
 }
+static const wchar_t *wtActions[]={L"Start / pause",L"Select / View",L"Back  /  B",L"Extra pause",L"Shift up",L"Shift down",L"Insert coin",L"Previous track in race",L"Next track in race"};
 static void wtBind(WTDraft *d,int key){
  if(d->button<0||d->button>=WT_KEYS||key>127)return;
- if(key>=0)for(int j=0;j<WT_KEYS;j++)if(d->p.keys[j]==key)d->p.keys[j]=-1;
+ if(key>=0)for(int j=0;j<WT_KEYS;j++)if(j!=d->button&&d->p.keys[j]==key){
+   if(d->conflict!=j+1){d->conflict=j+1;return;}
+   d->p.keys[j]=-1;
+ }
+ d->conflict=0;
  d->p.keys[d->button]=key;
  if(++d->button==WT_KEYS)d->button=-1;
  d->notice=NULL;
@@ -213,9 +218,9 @@ static void wtMeter(HDC dc,int y,const wchar_t *name,int val,int steer){
 static void wtDraw(HDC dc,WTDraft *d,const wchar_t *deviceName){
  const wchar_t *steps[]={L"Centre the wheel",L"Turn left",L"Turn right",L"Press the accelerator",L"Press the brake",L"Check your inputs"};
  const wchar_t *hint[]={L"Cycle each pedal once, then release both.",L"Hold the left limit you want to use.",L"Hold the right limit you want to use.",L"Straighten up and hold full throttle.",L"Release the gas and hold full brake.",L"Try the wheel and both pedals."};
- const wchar_t *keys[]={L"Start / pause",L"Select / View",L"Back  /  B",L"Extra pause",L"Shift up",L"Shift down",L"Insert coin",L"Previous track",L"Next track"};
+
  wchar_t s[128];sunset_drive(dc);
- label(dc,78,40,19,0,ICE,L"S D X     /     W H E E L     T E S T     0 4");
+ label(dc,78,40,19,0,ICE,L"S D X     /     W H E E L     T E S T     0 5");
  label(dc,80,74,55,1,PINK,L"Wheel setup");label(dc,76,69,55,1,WHITE,L"Wheel setup");
  if(!deviceName){
    label(dc,78,189,34,1,GOLD,L"No preset detected");
@@ -239,7 +244,14 @@ static void wtDraw(HDC dc,WTDraft *d,const wchar_t *deviceName){
  panel(dc,650,216,515,395,GOLD);
  const WTProfile *p=&d->p;int stage=d->stage;
  if(d->tune)wtTuneDraw(dc,d);
- else if(d->leverStep){
+ else if(d->gateStep){
+   label(dc,86,250,19,0,ICE,L"USB SHIFTER    /    H PATTERN");
+   swprintf(s,128,L"Gear %d of 6",d->gateStep);
+   label(dc,86,285,38,1,GOLD,s);
+   fit(dc,86,367,21,485,WHITE,L"Engage the gear, then return to neutral.");
+   fit(dc,86,405,20,485,WHITE,L"Use MT in game. Neutral enables paddles.");
+   fit(dc,86,463,20,485,ICE,L"Esc cancels. Delete clears the shifter.");
+ }else if(d->leverStep){
    label(dc,86,250,19,0,ICE,L"USB SHIFTER    /    SEQUENTIAL");
    label(dc,86,285,38,1,GOLD,d->leverStep==1?L"Shift up":L"Shift down");
    label(dc,86,367,21,0,WHITE,L"Move the lever, then return to neutral.");
@@ -248,9 +260,13 @@ static void wtDraw(HDC dc,WTDraft *d,const wchar_t *deviceName){
  }else if(d->button>=0){
    swprintf(s,128,L"BUTTON    /    %02d   OF   %02d",d->button+1,WT_KEYS);
    label(dc,86,250,19,0,ICE,s);
-   fit(dc,86,285,40,485,GOLD,keys[d->button]);
-   label(dc,86,371,22,0,WHITE,L"Press a button on your wheel.");
-   label(dc,86,409,20,0,WHITE,L"Enter skips this action. Esc ends binding.");
+   fit(dc,86,285,40,485,GOLD,wtActions[d->button]);
+   if(d->conflict){
+     swprintf(s,128,L"Already used for %ls",wtActions[d->conflict-1]);
+     fit(dc,86,357,23,488,GOLD,s);
+     fit(dc,86,384,18,488,WHITE,L"Press again to move it, or use another button.");
+   }else label(dc,86,371,22,0,WHITE,L"Press a button on your wheel.");
+   fit(dc,86,432,19,489,WHITE,L"Enter clears this action. Esc ends binding.");
  }else{
    swprintf(s,128,L"%hs    /    %02d OF 06",wtPreset(d->model)->name,stage+1);
    fit(dc,86,249,19,490,ICE,s);
@@ -258,12 +274,13 @@ static void wtDraw(HDC dc,WTDraft *d,const wchar_t *deviceName){
    fit(dc,86,344,19,490,WHITE,stage==5?L"Keyboard shortcuts":hint[stage]);
    if(stage==5){
     label(dc,86,377,21,1,GOLD,L"B    Bind buttons, paddles, coin and view");
-    swprintf(s,128,L"P    Player %d       F    FFB %d%%       T    Tune",p->seat+1,p->gain);
+    if(p->gain)swprintf(s,128,L"P   Player %d      F   FFB limit %d%%      T   Tune",p->seat+1,p->gain);
+    else swprintf(s,128,L"P   Player %d      F   Game FFB off     T   Tune",p->seat+1);
     label(dc,86,412,19,0,ICE,s);
-    swprintf(s,128,p->lever[0]?L"S    Shifts set    /    %ls":L"S    Map shifter    /    %ls",d->leverConnected?d->leverName:*p->shifter?L"Offline":L"Press K to select USB");
+    swprintf(s,128,p->gate[0]?L"H   H-pattern set    /    %ls":p->lever[0]?L"S   Sequential set    /    %ls":L"S   Sequential    H   H-pattern    /    %ls",d->leverConnected?d->leverName:*p->shifter?L"Offline":L"Press K to select USB");
     fit(dc,86,448,18,492,ICE,s);
     label(dc,86,483,18,0,WHITE,L"I    Import        E    Export     /    Wheel-share.txt");
-    label(dc,86,518,17,0,WHITE,L"F8 cuts game forces. R resets this setup.");
+    fit(dc,86,518,17,492,WHITE,p->gain?L"20% max. F8 stops game FFB. R resets setup.":L"Driver spring may remain with game FFB off.");
    }else{
     label(dc,86,392,20,0,WHITE,L"Hold the position and press Enter.");
     label(dc,86,430,19,0,ICE,L"J    Pedal source        I    Import setup");
@@ -271,7 +288,7 @@ static void wtDraw(HDC dc,WTDraft *d,const wchar_t *deviceName){
     label(dc,86,504,17,0,WHITE,L"Changing pedals restarts calibration.");
    }
  }
- if(d->notice&&!d->tune)fit(dc,86,554,20,489,GOLD,d->notice);
+ if(d->notice&&!d->tune&&d->button<0)fit(dc,86,554,20,489,GOLD,d->notice);
  label(dc,680,249,19,0,ICE,stage==5?L"LIVE INPUTS":L"RAW AXES");
  if(stage==5){
    const int *ped=*p->pedals?d->pr:d->raw;
@@ -292,17 +309,31 @@ static void wtDraw(HDC dc,WTDraft *d,const wchar_t *deviceName){
     swprintf(s,128,L"%d",reading);label(dc,1051,y,17,0,ICE,s);
    }
  }
- label(dc,74,676,18,0,WHITE,d->tune?L"Up / Down   Choose       Left / Right   Adjust       Enter / Esc   Return to preview":d->leverStep?L"Shift   Assign       Delete   Clear       Esc   Cancel":d->button>=0?L"Wheel button   Assign       Enter   Skip       Esc   Done":
+ label(dc,74,676,18,0,WHITE,d->tune?L"Up / Down   Choose       Left / Right   Adjust       Enter / Esc   Return to preview":(d->gateStep||d->leverStep)?L"Shift   Assign       Delete   Clear       Esc   Cancel":d->button>=0?L"Wheel button   Assign       Enter   Clear       Esc   Done":
      stage==5?L"Enter   Save      T   Tune      J   Pedal source      K   USB shifter      R   Recalibrate      Esc   Cancel":
      L"Enter   Capture position        R   Start over        Esc   Cancel");
 }
 /* Return 1 on save, 0 on cancel, -1 if the window closes. */
+static void wtBindGate(WTDraft *d,int button){
+ int at=d->gateStep-1;
+ if((unsigned)at>=6||(unsigned)button>=128)return;
+ for(int k=0;k<at;k++)if(d->assigned[k]==button+1){
+  d->notice=L"Already mapped. Select another gear.";return;
+ }
+ d->notice=NULL;d->assigned[at]=button+1;
+ if(++d->gateStep==7){
+  memcpy(d->p.gate,d->assigned,sizeof d->assigned);
+  d->p.lever[0]=d->p.lever[1]=0;
+  d->gateStep=0;d->notice=L"H-pattern mapped. Enter saves.";
+ }
+}
 static void wtBindLever(WTDraft *d,int button){
  if(button<0||button>=128)return;
  if(d->leverStep==1){
    d->leverFirst=button+1;d->leverStep=2;d->notice=NULL;
  }else if(d->leverStep==2){
    if(d->leverFirst==button+1){d->notice=L"Use another position for downshift.";return;}
+   memset(d->p.gate,0,sizeof d->p.gate);
    d->p.lever[0]=d->leverFirst;d->p.lever[1]=button+1;
    d->leverStep=0;d->notice=L"Shifter mapped. Press Enter to save.";
  }
@@ -333,7 +364,7 @@ static int wtSetup(HDC dc,SDL_Renderer *renderer,SDL_Texture *tex,void *pixels){
    SDL_PumpEvents();
    if(js&&!SDL_JoystickGetAttached(js)){SDL_JoystickClose(js);js=NULL;wtStart(&d,0);}
    if(lever&&(strcmp(lastLever,d.p.shifter)||!SDL_JoystickGetAttached(lever))){
-     SDL_JoystickClose(lever);lever=NULL;d.leverStep=0;
+     SDL_JoystickClose(lever);lever=NULL;d.leverStep=d.gateStep=0;
    }
    if(ped&&(strcmp(lastPed,d.p.pedals)||!SDL_JoystickGetAttached(ped))){
      SDL_JoystickClose(ped);ped=NULL;
@@ -354,9 +385,9 @@ static int wtSetup(HDC dc,SDL_Renderer *renderer,SDL_Texture *tex,void *pixels){
    SDL_Event e;
    while(!done&&SDL_PollEvent(&e)){
      if(e.type==SDL_QUIT){rc=-1;done=1;break;}
-     if(e.type==SDL_JOYBUTTONDOWN&&js&&lever&&d.leverStep&&
+     if(e.type==SDL_JOYBUTTONDOWN&&js&&lever&&(d.leverStep||d.gateStep)&&
         e.jbutton.which==SDL_JoystickInstanceID(lever)){
-       wtBindLever(&d,e.jbutton.button);continue;
+       if(d.gateStep)wtBindGate(&d,e.jbutton.button);else wtBindLever(&d,e.jbutton.button);continue;
      }
      if(e.type==SDL_JOYBUTTONDOWN&&js&&d.button>=0&&e.jbutton.which==SDL_JoystickInstanceID(js)){
        wtBind(&d,e.jbutton.button);continue;
@@ -370,7 +401,7 @@ static int wtSetup(HDC dc,SDL_Renderer *renderer,SDL_Texture *tex,void *pixels){
        if(key==SDLK_LEFT||key==SDLK_RIGHT)wtAdjust(&d,key==SDLK_RIGHT?1:-1);
        continue;
      }
-     if(key==SDLK_TAB&&d.button<0&&!d.leverStep){
+     if(key==SDLK_TAB&&d.button<0&&!d.leverStep&&!d.gateStep){
        int i=wtNext(js?wtFindGuid(guid):-1,0,"","");
        if(i<0)i=wtNext(-1,0,"","");
        if(i>=0&&(!js||!wtMatch(i,guid))){
@@ -380,16 +411,16 @@ static int wtSetup(HDC dc,SDL_Renderer *renderer,SDL_Texture *tex,void *pixels){
        continue;
      }
      if(key==SDLK_ESCAPE){
-       if(d.leverStep){d.leverStep=0;d.notice=NULL;}
+       if(d.leverStep||d.gateStep){d.leverStep=d.gateStep=0;d.notice=NULL;}
        else if(d.button>=0)d.button=-1;else done=1;
        continue;
      }
      int accept=key==SDLK_RETURN||key==SDLK_KP_ENTER;
      if(!js){if(accept)scanAgain=1;continue;}
      if(key==SDLK_DELETE&&d.stage==5&&d.button<0){
-       d.leverStep=0;d.p.shifter[0]=0;d.p.lever[0]=d.p.lever[1]=0;d.notice=L"Shifter cleared. Press Enter to save.";continue;
+       d.leverStep=d.gateStep=0;d.p.shifter[0]=0;memset(d.p.gate,0,sizeof d.p.gate);d.p.lever[0]=d.p.lever[1]=0;d.notice=L"Shifter cleared. Press Enter to save.";continue;
      }
-     if(d.leverStep)continue;
+     if(d.leverStep||d.gateStep)continue;
      if(d.button>=0){if(accept)wtBind(&d,-1);continue;}
      if(key>=SDLK_1&&key<=SDLK_3){wtSwitch(drafts,&d,key-SDLK_1);break;}
      if(key>=SDLK_KP_1&&key<=SDLK_KP_3){wtSwitch(drafts,&d,key-SDLK_KP_1);break;}
@@ -412,15 +443,16 @@ static int wtSetup(HDC dc,SDL_Renderer *renderer,SDL_Texture *tex,void *pixels){
      if(key==SDLK_t){d.tune=1;d.notice=NULL;continue;}
      if(key==SDLK_k){
        wtChooseDevice(d.p.shifter,2,guid,d.p.pedals);
-       d.p.lever[0]=d.p.lever[1]=0;
-       d.notice=L"Press S to bind shifts. K cycles USB devices.";break;
+       memset(d.p.gate,0,sizeof d.p.gate);d.p.lever[0]=d.p.lever[1]=0;
+       d.notice=L"S sequential / H pattern / K next device";break;
      }
-     if(key==SDLK_s){
-       wtReport(wtFindGuid(guid),js);d.leverStep=lever?1:0;
+     if(key==SDLK_s||key==SDLK_h){
+       wtReport(wtFindGuid(guid),js);
+       d.leverStep=lever&&key==SDLK_s;d.gateStep=lever&&key==SDLK_h;
        d.notice=lever?NULL:L"Use K to choose a USB shifter.";
        continue;
      }
-     if(key==SDLK_b){d.button=0;d.notice=NULL;}
+     if(key==SDLK_b){d.button=0;d.conflict=0;d.notice=NULL;}
      if(key==SDLK_p)d.p.seat^=1;
      if(key==SDLK_f&&d.model==WT_GENERIC)d.notice=L"Universal mode uses steering only.";
      if(key==SDLK_f&&d.model!=WT_GENERIC)d.p.gain=d.p.gain==0?5:d.p.gain==5?10:d.p.gain==10?20:0;

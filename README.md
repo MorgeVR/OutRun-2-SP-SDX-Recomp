@@ -2,7 +2,11 @@
 
 An unofficial Windows x64 port for the SDX 1.003 revision. This kit ships no game executable, generated game code, graphics, audio, saves or other original game files. You supply an extracted copy of the supported game. The installer reads that copy, validates 2,063 files and creates a separate local installation.
 
-## Wheel Test 04 • Set up your rig
+## Wheel Test 05 • Set up your rig
+
+**Paddles and a separate USB shifter** can now work together. In **W → B**, bind Shift up and Shift down first. A conflict names the old action. Press the same button again to move it, choose a different button, or press Enter to leave the current action empty. Previous and Next track change the music while driving.
+
+For an H-pattern shifter such as a TH8A on USB, open the preview, press **K** until the correct device appears, then **H**. Engage positions 1 through 6 in order, returning to neutral between them. Press Enter at the preview to save. Choose **MT** and put the lever in neutral before driving and after a pause or reconnect. Paddles work in neutral. Holding a mapped position takes over and requests ordinary shifts towards that gear. The car can reject a shift. Neutral here hands control back to the paddles. There is no clutch, reverse or seventh gear mapping. Tested with simulated inputs. Physical checks are welcome in [#4](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp/issues/4).
 
 | Family | Experimental presets |
 | --- | --- |
@@ -19,7 +23,8 @@ Use one wheel at a time. Presets start with forces off. These are starting value
 | --- | --- |
 | J | Cycle pedal devices before calibration. Changing source restarts calibration. Stop at the wheel base for built-in pedals. For a separate USB unit, select its name and use both pedals on that unit. |
 | B | From the preview bind Start / pause, Select / View, Back, extra pause, upshift, downshift, coin and both track controls. Enter skips and clears an action. Esc ends binding. Enter again saves. |
-| K, then S | At the preview choose a USB shifter, then teach two distinct buttons. Delete clears the assignment. |
+| K, then S | At the preview choose a USB shifter, then teach two distinct buttons for sequential shifts. |
+| K, then H | Teach six distinct H-pattern positions. Esc cancels setup. Delete clears the shifter at the preview. |
 | T | At the preview use arrows to adjust range, steering and pedal dead zones, centring, damping and FFB limit. Enter or Esc returns to the preview. 50% range reaches full in-game lock halfway through the calibrated travel. Mechanical stops and driver rotation remain unchanged. |
 | E | Export this preview to Local\Wheel-share.txt, replacing any previous export. This contains calibration, button numbers, seat and tuning. No device GUIDs, personal paths, game files or enabled forces are shared. |
 | I | Import Local\Wheel-share.txt into the selected draft on a matching model and pedal connection type. Select your USB devices locally. Review the meters and bindings. Enter at the preview saves, Esc cancels. Different rims or drivers may require recalibration. |
@@ -27,6 +32,14 @@ Use one wheel at a time. Presets start with forces off. These are starting value
 To share a setup on GitHub, post only the contents of Wheel-share.txt with your model, wheel mode and pedal connection. Never post the Local folder. The game reads the previous test formats as well. Keep a backup before saving because older tests cannot read the new format.
 
 **Audio and graphics** — The mixer now follows signed pitch changes in engine layers and interpolates fractional sample positions. On the music screen hold Brake and shift up or down for sound balance. Default Xbox controls are LT and D-pad up/down. Keyboard defaults are Down Arrow and Z/X. The pause menu also has an Audio mixer. On AMD hardware the standard pause panel tries a direct framebuffer copy for single-sample output. Check for the [pause] panel blit line in the runtime log. Feedback on physical AMD systems is welcome in [#1](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp/issues/1).
+
+### Sound, motion and optional local sprites
+
+* **Audio mixer → Tyre skid** changes the player's skid sound relative to Effects. The default is 100%. To isolate sounds at the start line, try 0%, apply and restart the race. Road, engine and music have separate playback paths.
+* **Graphics → Frame rate** shows the last count of intermediate frames generated per 120 race ticks. The log also records the detected refresh rate. This measures interpolation activity only. A 120 Hz display mode still uses 60 simulation ticks per second. Single Player can now start interpolating as soon as two consecutive race images are available on an active SDR swap chain.
+* **Deluxe graphics → Advanced graphics → Scene detail → Edge motion blur** adds speed-dependent blur near the sides of the scene before the HUD. Choose Off (default), Light or Strong.
+* **Experimental sprite support** recognises 13 specific sheets from the [OR2006Sprites layout by Sonic-TV](https://github.com/Sonic-TV/OR2006Sprites). With the game closed, copy the desired folders from a separately obtained Release directory into `Local\Sprites`, preserving folder names. One example is the F50 meter at `Local\Sprites\spr_sprani_meter_f50_xst\A2721BAF_128x128.dds`. The list covers ten meter sheets, two common sheets and one loading sheet. Other sheets keep their arcade artwork. Rename the Sprites directory and restart to disable.
+* The loader recognises legacy DDS DXT1/3/5 and 32-bit RGBA/BGRA with alpha at 1×, 2×, 4× or 8× (up to 4096 px). It uses the top level only. Check `[sprites]` lines in Local\runtime.log. Atlas coordinates were compared and synthetic files tested. The actual pack still needs visual checks. No replacement artwork is bundled.
 
 **T300RS quick start** — Use the [Thrustmaster PC driver](https://support.thrustmaster.com/en/product/t300rs-en/) and connect the T3PA pedals to the wheel base. Check that the wheel and both pedals respond in Windows before opening Start.exe. For your first drive, disconnect other gamepads, use a fresh installation folder and leave force feedback off.
 

@@ -27,3 +27,7 @@ No new blanket license is granted here for project-specific changes. The project
 ## Wheel Test 04
 
 Wheel presets, pedal and shifter selection, profile exchange, engine pitch playback and an AMD pause panel fallback were added in this build. The force adjustments in or2_wheel.h retain the CC BY-NC-SA 4.0 terms above. Device identification references include the [Linux steering wheel compatibility table](https://github.com/JacKeTUs/linux-steering-wheels) and [G25 USB ID](https://devicehunt.com/view/type/usb/vendor/046D/device/C299).
+
+## Wheel Test 05
+
+The optional local sprite loader recognises a subset of filenames from [Sonic-TV/OR2006Sprites](https://github.com/Sonic-TV/OR2006Sprites). No artwork from the pack is included. Please consult the original project for its terms. The force feedback changes in or2_wheel.h retain the CC BY-NC-SA 4.0 terms above.

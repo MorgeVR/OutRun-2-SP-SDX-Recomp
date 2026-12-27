@@ -11,6 +11,7 @@ typedef struct {
  int steer,mid,left,right,gas,idle,full,brake,free,down;
  int seat,gain,keys[WT_KEYS];
  int lever[2]; /* One-based TH8A button numbers. Both zero means disabled. */
+ int gate[6]; /* H pattern, one-based USB buttons. Zero if sequential. */
  int range,steerDead,pedalDead,spring,damper;
  char pedals[33],shifter[33]; /* SDL device GUIDs, empty for built-in */
 } WTProfile;
@@ -117,6 +118,10 @@ static int wtValid(const WTProfile *p,int n){
  if((unsigned)p->seat>1||(p->gain!=0&&p->gain!=5&&p->gain!=10&&p->gain!=20))return 0;
  if((p->lever[0]||p->lever[1])&&(((unsigned)p->lever[0]-1)>=128||
     ((unsigned)p->lever[1]-1)>=128||p->lever[0]==p->lever[1]))return 0;
+ for(int i=0;i<6;i++){
+   if((unsigned)p->gate[i]>128||!!p->gate[i]!=!!p->gate[0]||(p->gate[i]&&p->lever[0]))return 0;
+   for(int j=0;j<i;j++)if(p->gate[i]&&p->gate[i]==p->gate[j])return 0;
+ }
  if(p->steer<0||p->gas<0||p->brake<0||p->steer>=n||p->gas>=(*p->pedals?WT_AXES:n)||p->brake>=(*p->pedals?WT_AXES:n)||
     (!*p->pedals&&(p->steer==p->gas||p->steer==p->brake)))return 0;
  if(!wtAxisOK(p->mid)||!wtAxisOK(p->left)||!wtAxisOK(p->right)||!wtAxisOK(p->idle)||
@@ -155,6 +160,9 @@ static int wtReadSlot(FILE *f,WTProfile *t,int version){
    if(!strcmp(t->pedals,"-"))*t->pedals=0;
    if(!strcmp(t->shifter,"-"))*t->shifter=0;
  }
+ if(version>=5){
+  for(int i=0;i<6;i++)if(fscanf(f,"%d",&t->gate[i])!=1)return 0;
+ }else memset(t->gate,0,sizeof t->gate);
  return wtValid(t,WT_AXES);
 }
 /* Import the original calibration as slot 1. Never silently activate a
@@ -167,9 +175,9 @@ static int wtReadBank(const char *g,WTBank *bank){
  WTBank b={0};int ok=fscanf(f,"%31s",format)==1;
  int legacy=!strcmp(format,"SDX-Logitech-1");
  if(legacy||!strcmp(format,"SDX-Wheel-2"))b.mask=1;
- else ok=ok&&(!strcmp(format,"SDX-Wheel-3")||!strcmp(format,"SDX-Wheel-4"))&&fscanf(f,"%d %d",&b.selected,&b.mask)==2&&
+ else ok=ok&&(!strcmp(format,"SDX-Wheel-3")||!strcmp(format,"SDX-Wheel-4")||!strcmp(format,"SDX-Wheel-5"))&&fscanf(f,"%d %d",&b.selected,&b.mask)==2&&
     (unsigned)b.selected<WT_SLOTS&&(unsigned)b.mask<(1u<<WT_SLOTS)&&(b.mask&(1<<b.selected));
- for(int i=0;ok&&i<WT_SLOTS;i++)if(b.mask&(1<<i))ok=wtReadSlot(f,&b.slot[i],legacy?1:!strcmp(format,"SDX-Wheel-4")?4:3);
+ for(int i=0;ok&&i<WT_SLOTS;i++)if(b.mask&(1<<i))ok=wtReadSlot(f,&b.slot[i],legacy?1:!strcmp(format,"SDX-Wheel-5")?5:!strcmp(format,"SDX-Wheel-4")?4:3);
  fclose(f);
  if(!ok)return 0;
  *bank=b;return 1;
@@ -187,6 +195,7 @@ static void wtWriteSlot(FILE *f,const WTProfile *v){
    fprintf(f,"%d %d\n",v->lever[0],v->lever[1]);
    fprintf(f,"%d %d %d %d %d %s %s\n",v->range,v->steerDead,v->pedalDead,v->spring,v->damper,
      *v->pedals?v->pedals:"-",*v->shifter?v->shifter:"-");
+   for(int i=0;i<6;i++)fprintf(f,"%d%c",v->gate[i],i==5?'\n':' ');
 }
 static int wtSaveAt(const char *g,const WTProfile *p,int selected){
  char path[MAX_PATH],tmp[MAX_PATH];
@@ -196,7 +205,7 @@ static int wtSaveAt(const char *g,const WTProfile *p,int selected){
  b.selected=selected;b.mask|=1<<selected;b.slot[selected]=*p;
  snprintf(tmp,sizeof tmp,"%s.%lu.tmp",path,GetCurrentProcessId());
  FILE *f=fopen(tmp,"w");if(!f)return 0;
- fprintf(f,"SDX-Wheel-4 %d %d\n",b.selected,b.mask);
+ fprintf(f,"SDX-Wheel-5 %d %d\n",b.selected,b.mask);
  for(int i=0;i<WT_SLOTS;i++)if(b.mask&(1<<i)){
    const WTProfile *v=&b.slot[i];
    wtWriteSlot(f,v);
@@ -291,6 +300,35 @@ static int wtLeverStep(SDL_Joystick *js,const WTProfile *p,int active,int *armed
  if(!up&&!down){*armed=1;return 0;}
  int step=*armed?up-down:0;
  *armed=0;return step;
+}
+/* SDX accepts sequential shift edges. A physical gate selects a target,
+   never a write to the car. Wait for neutral after attach or pause. */
+typedef struct {int armed,target,last,tries,wait;unsigned tick;} WTGate;
+static int wtGateRead(SDL_Joystick *js,const WTProfile *p){
+ int gear=0,n=SDL_JoystickNumButtons(js);
+ for(int i=0;i<6;i++){
+  int b=p->gate[i]-1;if(b<0||b>=n)return -1;
+  if(SDL_JoystickGetButton(js,b)){if(gear)return -1;gear=i+1;}
+ }
+ return gear;
+}
+static int wtGateStep(WTGate *s,int engaged,int gear,int active,unsigned tick,int *block){
+ *block=0;
+ if(!active||engaged<0||engaged>6||gear<1||gear>6){
+  *s=(WTGate){0};return 0;
+ }
+ if(!engaged){*s=(WTGate){.armed=1};return 0;}
+ *block=1;
+ if(!s->armed)return 0;
+ if(s->target!=engaged){
+  s->target=engaged;s->tries=0;s->last=gear;
+  s->tick=tick;s->wait=2; /* let the physical contacts settle */
+ }
+ if(gear==engaged){s->tries=6;return 0;}
+ if(s->tries>=6||tick-s->tick<(unsigned)s->wait)return 0;
+ if(s->tries&&gear==s->last)return 0; /* shift declined, e.g. a five-speed car */
+ s->last=gear;s->tick=tick;s->wait=6;s->tries++;
+ return engaged>gear?1:-1;
 }
 static void wtFromLauncher(void){
  char g[40]={0};WTProfile p;

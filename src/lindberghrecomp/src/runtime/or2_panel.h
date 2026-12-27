@@ -42,9 +42,9 @@ static int canReturn,returnChoice,canRetry,quitRow;
 static int or_count(void){
  if(page==TIME_TRIAL)return 8;
  if(page==HOME)return (split_id?8:14)+canReturn+canRetry;
- const int rows[]={11,10,11,PAD_COUNT+4,2,2,13,4,4,7,8,7,16,7,4,7,0,6};return rows[page];
+ const int rows[]={11,10,11,PAD_COUNT+4,2,2,13,4,4,7,9,7,16,7,4,8,0,6};return rows[page];
 }
-static int or_step(void){return page==TIME_TRIAL?32:split_id&&page==HOME?41:page==MIXER?49:page==KEYS?36:page==PAD?29:page==COAST?26:page==VIDEO?39:page==HOME?(or_count()==16?25:or_count()==15?27:or_count()==14?29:or_count()==13?31:or_count()==12?33:36):page>=ARCADE?55:page==FEEDBACK?30:72;}
+static int or_step(void){return page==TIME_TRIAL?32:split_id&&page==HOME?41:page==MIXER?43:page==DETAIL?49:page==KEYS?36:page==PAD?29:page==COAST?26:page==VIDEO?39:page==HOME?(or_count()==16?25:or_count()==15?27:or_count()==14?29:or_count()==13?31:or_count()==12?33:36):page>=ARCADE?55:page==FEEDBACK?30:72;}
 static int or_top(void){return page==TIME_TRIAL?296:page==PERFORMANCE?345:page==COAST?134:split_id&&page==HOME?182:page==RADIO?237:page==HOME?148:(page==QUIT_GAME||page==RELOAD)?208:page>=FEEDBACK?148:148;}
 static int or_hit(int x,int y,int *dir){
  int w,h;SDL_GetWindowSize(g_win.win,&w,&h);
@@ -65,7 +65,7 @@ static const wchar_t *or_label(int i,wchar_t *v){
  {L"Display profile",L"Intensity",L"Restore defaults",L"Apply settings"},
  {L"Select track",L"Jump to Custom Radio",L"Play & resume",L"Stop music & resume"},
  {L"Free play",L"Difficulty",L"Starting time",L"Cabinet region",L"Motion notice",L"Restore defaults",L"Apply settings"},
- {L"Music",L"Player engine",L"Voices",L"Effects",L"Stick sensitivity",L"Keyboard steering",L"Restore defaults",L"Apply settings"},
+ {L"Music",L"Player engine",L"Voices",L"Effects",L"Tyre skid",L"Stick sensitivity",L"Keyboard steering",L"Restore defaults",L"Apply settings"},
  {L"01    Best score",L"02    Runner-up",L"03    Third place",L"Runs started",L"Top speed",L"Distance driven",L"Back to pit stop"},
  {L"Graphics profile",L"Ambient occlusion  /  GTAO",L"Contact shadows",L"Enhanced car paint",L"Enhanced water",L"God rays",L"Anti-aliasing",L"Enhanced bloom",L"Color grading",L"Dynamic shadows",L"HD surface detail",L"Car shadow strength",L"Car shadow softness",L"Advanced graphics",L"Reset profile",L"Apply settings"}};
  if(!split_id&&page==HOME&&i==or_count()-3-canReturn)return L"Time Attack Deluxe";
@@ -90,9 +90,9 @@ static const wchar_t *or_label(int i,wchar_t *v){
   return keys[i];
  }
  if(page==DETAIL){
-  const wchar_t *keys[]={L"Extended draw distance",L"High quality LOD",L"Depth precision",L"Transparency AA",L"Enhanced particles",L"Restore defaults",L"Apply settings"};
-  const wchar_t *values[][3]={{L"Original",L"Extended",L"Far"},{L"Original",L"High",L"Ultra"},{L"Original",L"2x",L"4x"},{L"Off",L"Light",L"Strong"},{L"Original",L"Enhanced",L"High"}};
-  if(i<5)wcscpy(v,values[i][draft.detail[i]]);
+  const wchar_t *keys[]={L"Extended draw distance",L"High quality LOD",L"Depth precision",L"Transparency AA",L"Enhanced particles",L"Edge motion blur",L"Restore defaults",L"Apply settings"};
+  const wchar_t *values[][3]={{L"Original",L"Extended",L"Far"},{L"Original",L"High",L"Ultra"},{L"Original",L"2x",L"4x"},{L"Off",L"Light",L"Strong"},{L"Original",L"Enhanced",L"High"},{L"Off",L"Light",L"Strong"}};
+  if(i<6)wcscpy(v,values[i][draft.detail[i]]);
   return keys[i];
  }
  if(page==ADVANCED){
@@ -123,9 +123,9 @@ static const wchar_t *or_label(int i,wchar_t *v){
   if(i==4)wcscpy(v,draft.autoskip?L"Auto skip":L"Any button");
  }
  if(page==MIXER){
-  int value[]={draft.music,draft.motor,draft.voices,draft.effects,draft.sensitivity};
-  if(i<5)swprintf(v,64,L"%d%%",value[i]);
-  if(i==5){if(draft.ramp)swprintf(v,64,L"%d ms",(draft.ramp*1000+30)/60);else wcscpy(v,L"Instant");}
+  int value[]={draft.music,draft.motor,draft.voices,draft.effects,draft.skid,draft.sensitivity};
+  if(i<6)swprintf(v,64,L"%d%%",value[i]);
+  if(i==6){if(draft.ramp)swprintf(v,64,L"%d ms",(draft.ramp*1000+30)/60);else wcscpy(v,L"Instant");}
  }
  if(page==RECORDS){
   if(i<3){if(book.best[i])swprintf(v,64,L"%07u",book.best[i]);else wcscpy(v,L"-------");}
@@ -226,18 +226,14 @@ static void or_draw(HDC dc,HFONT title,HFONT item,HFONT hint){
        testResult==1?L"Pulse sent":testResult==2?L"Rumble unavailable":testResult==3?L"Trigger pulse sent":testResult==4?L"Triggers unavailable":testResult==5?L"Increase trigger strength":row==8||row==10?L"Requires supported triggers":
        draft.wheel==1&&(row==4||row==5)?L"Not used by Original wheel feedback":L"Adjust strength");
    if(row==1)swprintf(sub,128,L"%ls%ls",draft.wheel==1?L"Steering wheels: the arcade game's own forces":draft.wheel==2?L"Steering wheels: physics plus the arcade's knocks":L"Steering wheels: forces from the car",draft.wheel&&!bootBoard?L"  /  Restart":L"");
-   if(wtActive&&(row==2||row==3||row==9)){
-     if(SDL_AtomicGet(&wheelCut))wcscpy(sub,L"Wheel forces disabled until restart");
-     else if(!wt.gain)wcscpy(sub,L"Enable forces in Wheel setup on the start menu");
-     else if(!wheelReady(0)&&!wheelReady(1))wcscpy(sub,L"No FFB device on this seat");
-     else swprintf(sub,128,L"Wheel limit %d%%   /   F8 cuts forces",wt.gain);
-   }
+   if(wtActive&&(row==2||row==3||row==9)&&wtPad(g_pad[pad_slot(driver_id())]))
+     wheelFeedbackHint(sub,pad_slot(driver_id()),row,testResult,draft.vibration);
    pause_text(dc,hint,34,98,sub,ice);
  }
  if(page==PAD)pause_text(dc,hint,34,98,L"Start pauses and resumes a race",ice);
  if(page==TUBE)pause_text(dc,hint,34,98,L"Applied on resume",ice);
  if(page==ARCADE)pause_text(dc,hint,34,98,row==0||row==3?L"Restart for free play or region":row==4?L"BEFORE YOU START    /    Motion notice":L"Race settings apply next run",ice);
- if(page==MIXER)pause_text(dc,hint,34,98,row==5?L"Time to full steering lock":L"Applied on resume",ice);
+ if(page==MIXER)pause_text(dc,hint,34,98,row==4?L"Tyre slip / Relative to Effects":row==6?L"Time to full steering lock":L"Applied on resume",ice);
  if(page==RECORDS)pause_text(dc,hint,34,98,recordError?L"Cannot save local records":L"Local bests    /    All difficulties",recordError?gold:ice);
  if(split_id&&page==HOME){
    wcscpy(sub,L"Split screen   /   Both cars paused");
@@ -256,7 +252,7 @@ static void or_draw(HDC dc,HFONT title,HFONT item,HFONT hint){
    pause_text(dc,hint,34,98,tips[row],ice);
  }
  if(page==DETAIL){
-  const wchar_t *tips[]={L"Keep small roadside objects visible longer",L"Delay model changes for traffic and scenery",L"More precision at distance, closer near clipping",L"Smooth edges on fences and foliage",L"Tyre smoke, gravel, sparks and water spray",L"Restore original scene detail",L"Save and return to Pit stop"};
+  const wchar_t *tips[]={L"Keep small roadside objects visible longer",L"Delay model changes for traffic and scenery",L"More precision at distance, closer near clipping",L"Smooth edges on fences and foliage",L"Tyre smoke, gravel, sparks and water spray",L"Speed blur at the sides / HUD stays sharp",L"Restore original scene detail",L"Save and return to Pit stop"};
   pause_text(dc,hint,34,98,tips[row],ice);
  }
  if(page==COAST)pause_text(dc,hint,34,98,row==6?L"Race AA   /   Applied on resume":row==13?L"Reflections, maps, TAA and HDR":row==11?L"Adjust darkness under the car":row==12?L"Adjust edge softness only":split_id?L"Applied to both drivers on resume":L"Left / right to tune    * Customized",ice);

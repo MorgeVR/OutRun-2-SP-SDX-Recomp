@@ -259,7 +259,8 @@ static void draw(HDC d){
  if(*hint)label(d,78,sub==STANDINGS?625:610,19,0,bad||readOnly||saveFailed?GOLD:ICE,hint);
  label(d,76,678,19,0,WHITE,sub==EDIT_NAME?L"Enter   Save      A   Select      X   Delete      Esc / B   Cancel":
    sub==STANDINGS?L"↑ ↓   Choose           Enter / A   Select           Esc / B   Start menu":sub?L"← →   Change           Enter / A   Select           Esc / B   Back":L"↑ ↓   Choose           Enter / A   Select           Esc / B   Exit");
- if(wtActive)swprintf(s,128,L"WHEEL    /    P%d    /    FFB %d%%",sub==SPLIT&&!keyboard?wt.seat+1:1,wt.gain);
+ if(wtActive&&wt.gain)swprintf(s,128,L"WHEEL   /   P%d   /   FFB LIMIT %d%%",sub==SPLIT&&!keyboard?wt.seat+1:1,wt.gain);
+ else if(wtActive)swprintf(s,128,L"WHEEL   /   P%d   /   GAME FFB OFF",sub==SPLIT&&!keyboard?wt.seat+1:1);
  else swprintf(s,128,L"W    /    WHEEL SETUP");
  label(d,955,678,18,0,ICE,s);
 }
