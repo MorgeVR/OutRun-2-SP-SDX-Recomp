@@ -34,25 +34,27 @@ static void coastPreset(ORSettings *v,int p){
 }
 static int coastValid(const ORSettings *v){
  if((unsigned)v->style>3)return 0;
- for(int i=0;i<12;i++)if((unsigned)v->fx[i]>(i==5?2:3))return 0;
+ for(int i=0;i<12;i++)if((unsigned)v->fx[i]>3)return 0;
  return 1;
 }
 static ORSettings current,draft;
 // Preserve older INI files. The race renderer prioritizes temporal, then SMAA,
 // then the output FXAA pass. Keep the two settings pages in sync.
+static int dlStatus(void);
 static int raceAA(const ORSettings *o){
- return o->advanced[2]?3+o->advanced[2]:o->fx[5]?1+o->fx[5]:o->aa;
+ return o->advanced[2]?4+o->advanced[2]:o->fx[5]?1+o->fx[5]:o->aa;
 }
 static const wchar_t *aaName(const ORSettings *o){
- static const wchar_t *names[]={L"Off",L"FXAA",L"SMAA 1x",L"SMAA Ultra",L"TAA Light",L"TAA Balanced",L"TAA Strong"};
- return names[raceAA(o)];
+ static const wchar_t *names[]={L"Off",L"FXAA",L"SMAA 1x",L"SMAA Ultra",L"NVIDIA DLAA",L"TAA Light",L"TAA Balanced",L"TAA Strong"};
+ return raceAA(o)==4&&(split_id||dlStatus()<0)?L"DLAA (off)":names[raceAA(o)];
 }
 static const wchar_t *aaHint(void){
+ if(raceAA(&draft)==4)return split_id?L"Single player only  /  SMAA Ultra in split":dlStatus()<0?L"DLAA unavailable  /  Using SMAA Ultra":L"GeForce RTX  /  Native resolution";
  return raceAA(&draft)==3?L"Color edges   /   No frame history":L"Race AA   /   Applied on resume";
 }
 static void selectAA(int mode){
- draft.advanced[2]=mode>3?mode-3:0;
- draft.fx[5]=mode==3?2:mode>=2;
+ draft.advanced[2]=mode>4?mode-4:0;
+ draft.fx[5]=mode==4?3:mode==3?2:mode>=2;
  draft.aa=mode!=0;
 }
 static int page,row,orListen,activeRes,saveError;

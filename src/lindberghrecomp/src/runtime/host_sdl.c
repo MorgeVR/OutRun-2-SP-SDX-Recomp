@@ -940,7 +940,7 @@ void host_cabinet_input(CabinetInput *out)
     if (!g_scripted) out->buttons |= g_cab_latch;
     if(current.refresh){
         static int held;int view=!!(out->buttons&CAB_P1_TRIGGER);
-        if(view&&!held){flowReset();coast.taa=0;}held=view;
+        if(view&&!held){flowReset();coast.taa=0;dlaa.valid=0;}held=view;
     }
     if(!game_profile()->joystick)out->buttons=gameplay_offscreen_buttons(out->buttons,gameplay_offscreen_reload(),g_mouse_x,g_mouse_y,g_gun2_on,g_gun2_px,g_gun2_py,g_win.w,g_win.h);
     if (g_cab_button_filter) out->buttons = g_cab_button_filter(out->buttons);
@@ -2886,13 +2886,13 @@ static int hotd4_pause_loop(int w, int h)
                 else if(page==ADVANCED&&row<4){draft.advanced[row]=(draft.advanced[row]+4+d)%4;}
                 else if(page==COAST){
                     if(!row)coastPreset(&draft,(draft.style+4+d)%4);
-                    else if(row==6)selectAA((raceAA(&draft)+7+d)%7);
+                    else if(row==6)selectAA((raceAA(&draft)+8+d)%8);
                     else if(row>=1&&row<=12)draft.fx[row-1]=(draft.fx[row-1]+4+d)%4;
                 }else if(page==VIDEO){
                     if(row==0)draft.resolution=(draft.resolution+RES_COUNT+d)%RES_COUNT;
                     if(row==1)draft.bloom=(draft.bloom+16+d)%16;
                     if(row==2)draft.sun=(draft.sun+16+d)%16;
-                    if(row==3)selectAA((raceAA(&draft)+7+d)%7);
+                    if(row==3)selectAA((raceAA(&draft)+8+d)%8);
                     if(row==7)draft.refresh^=1;
                     if(row==6)draft.display=(draft.display+3+d)%3;
                     if(row==5)draft.reflect=(draft.reflect+3+d)%3;
@@ -3080,7 +3080,7 @@ static void frame_gl(void *arg)
             host_audio_pause_devices(1);
             if(hdr.child&&(split_id||hdr.state!=PRESENT_SPLIT_SDR))ShowWindow(hdr.child,SW_HIDE);
             flowReset();flowDouble=0;seatPrevious=0;
-            coast.taa=0;
+            coast.taa=0;dlaa.valid=0;
             int action = hotd4_pause_loop(win_w, win_h);
             if(hdr.state<0)hdrFree();
             if(action==RETRY_RACE){

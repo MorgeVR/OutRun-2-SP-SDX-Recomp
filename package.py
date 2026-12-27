@@ -5,7 +5,7 @@ import hashlib, os, re, shutil, subprocess, tempfile, zipfile
 root = Path(__file__).resolve().parent
 listing = root / 'release.lock'
 dist = root / 'dist'
-version = '0.8.0-rc5-gfx1'
+version = '0.8.0-rc5-dlaa1'
 def require(ok, message):
     if not ok:
         raise SystemExit(message)
@@ -33,7 +33,7 @@ def validate():
                 name.lower() not in {x.lower() for x in approved}, 'Unsafe member '+name)
         path = root / name
         require(path.resolve()==path and path.is_file(), 'Missing or linked member '+name)
-        require(path.suffix in {'.md','.txt','.cmd','.py','.cs','.c','.h','.json','.lock'} or
+        require(path.suffix in {'.md','.txt','.cmd','.py','.cs','.c','.cpp','.h','.json','.lock'} or
                 path.name in {'LICENSE','.gitignore','.gitattributes'} or name=='SetupHost.exe.config', 'Unexpected type '+name)
         require(not path.name.lower().startswith(('recomp_funcs_','recomp_symbols','recomp_imports','recomp_gl_thunks','recomp_plt')),name)
         data = path.read_bytes()
@@ -51,11 +51,11 @@ def write(kind, files):
     target = dist/(name+'.zip')
     with zipfile.ZipFile(target,'w',zipfile.ZIP_DEFLATED,compresslevel=9) as z:
         for path,data in sorted(files.items()):
-            z.writestr('SDX-Graphics-Test-01/'+path,data)
+            z.writestr('SDX-DLAA-Test-01/'+path,data)
     with zipfile.ZipFile(target) as z:
         require(z.testzip() is None and len(z.infolist())==len(files),'ZIP failed')
         for path,data in files.items():
-            require(z.read('SDX-Graphics-Test-01/'+path)==data,'Member verification failed')
+            require(z.read('SDX-DLAA-Test-01/'+path)==data,'Member verification failed')
     print(target.name,len(files),'entries',target.stat().st_size,'bytes')
     return digest(target.read_bytes())+'  '+target.name+'\n'
 

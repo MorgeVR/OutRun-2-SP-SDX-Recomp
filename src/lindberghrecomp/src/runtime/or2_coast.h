@@ -1,3 +1,4 @@
+#include "or2_dlaa.h"
 #include "or2_maps.h"
 /* Scene processing before Jennifer's first sprite draw, never on a reflection face. */
 #include "smaa/AreaTex.h"
@@ -70,7 +71,7 @@ static void coastInit(int w,int h){
   coastAlloc(D_SEARCH,SEARCHTEX_WIDTH,SEARCHTEX_HEIGHT,GL_R8,GL_RED,searchTexBytes);
   coast.status=1;
  }
- if(coast.status>0&&current.fx[5]==2&&!current.advanced[2]&&!ultraReady){
+ if(coast.status>0&&current.fx[5]>=2&&!current.advanced[2]&&!ultraReady){
   ultraSMAA[0]=coastProgram(3,1);ultraSMAA[1]=coastProgram(4,1);
   ultraReady=ultraSMAA[0]&&ultraSMAA[1]?1:-1;
   fprintf(stderr,"[coast] SMAA Ultra %s\n",ultraReady>0?"ready":"failed, using High");
@@ -103,8 +104,9 @@ static int initSoftTiles(void);
 static int receiversStart(GLuint depth);
 static void receiversEnd(void);
 static void coastPrepare(void){
+ dlInit();
  const int *opt=current.advanced;
- if(coast.status||!(current.fx[5]==2||opt[0]||opt[1]||opt[2]||opt[3]))return;
+ if(coast.status||!(current.fx[5]>=2||opt[0]||opt[1]||opt[2]||opt[3]))return;
  GLint prog,unit,texture;
  glGetIntegerv(GL_CURRENT_PROGRAM,&prog);
  glGetIntegerv(GL_ACTIVE_TEXTURE,&unit);glActiveTexture(GL_TEXTURE0);
@@ -170,7 +172,7 @@ static int coastPass(int n,int dst,GLuint target,int src,int aux,int glow){
  }else coastBind(1,D_Z);
  coastBind(2,aux);coastBind(3,glow);
  GLuint p=n==10?dualTemporal:coast.program[n];
- if((n==3||n==4)&&current.fx[5]==2&&ultraReady>0)p=ultraSMAA[n-3];
+ if((n==3||n==4)&&current.fx[5]>=2&&ultraReady>0)p=ultraSMAA[n-3];
  glUseProgram(p);
  glUniform1f(glGetUniformLocation(p,"nearZ"),sceneNear());
  if(n==2){
@@ -243,6 +245,7 @@ static void coastDraw(void){
  glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_CUBE_MAP_FACE,&face);
  if(kind!=GL_TEXTURE||face)return;
  last=g_frame;motionCopy=0;
+ dlInit();
  int *a=current.fx,*opt=current.advanced,taa=opt[2],aa=a[5]&&!taa;
  if(!(a[0]|a[1]|a[3]|a[4]|aa|a[6]|a[7]|a[8]|opt[0]|opt[1]|opt[3]|taa|current.detail[3]|(current.detail[5]&&!photoPass))){
    taDrawGhost();if(current.refresh&&!photoPass)flowCapture(target);return;
@@ -264,7 +267,7 @@ static void coastDraw(void){
  coastInit(or2_w,or2_h);if(coast.status<0)goto restore;
  glBindFramebuffer(GL_READ_FRAMEBUFFER,target);glReadBuffer(GL_COLOR_ATTACHMENT0);
  coastBind(0,D_COLOR);glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,0,0,or2_w,or2_h);
- coastDepth=taa?sceneDepth():0;
+ coastDepth=(taa||dlActive())?sceneDepth():0;
  if(coastDepth){
   glGetIntegeri_v(GL_SAMPLER_BINDING,1,&sampler);
   glBindSampler(1,coastNearest);
@@ -305,6 +308,7 @@ static void coastDraw(void){
   GLuint oldTex=coast.tex[D_PREV];coast.tex[D_PREV]=coast.tex[D_NEXT];coast.tex[D_NEXT]=oldTex;
   coast.taa=taa;coast.history=g_frame;coast.aa=1;
  }
+ if(aa&&dlActive()&&dlResolve(target,coast.tex[D_SCENE],coastDepth?coastDepth:coast.tex[D_Z])){coast.aa=1;aa=0;}
  if(aa&&coastPass(3,D_EDGES,target,D_SCENE,D_AREA,D_SEARCH)&&
     coastPass(4,D_WEIGHT,target,D_EDGES,D_AREA,D_SEARCH)&&
     coastPass(5,-1,target,D_SCENE,D_WEIGHT,D_SEARCH))coast.aa=1;

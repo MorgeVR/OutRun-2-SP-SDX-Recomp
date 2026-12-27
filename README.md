@@ -2,6 +2,16 @@
 
 An unofficial Windows x64 port for the SDX 1.003 revision. This kit ships no game executable, generated game code, graphics, audio, saves or other original game files. You supply an extracted copy of the supported game. The installer reads that copy, validates 2,063 files and creates a separate local installation.
 
+## DLAA Test 01
+
+Choose **Single Player → Pause → Graphics → Anti-aliasing → NVIDIA DLAA → Apply settings**. Use **3840 × 2160** for native 4K. The first activation can take several seconds. The race runs at the selected resolution with no upscaling. The HUD, CRT filter and any 120 Hz presentation step come later. Select **SMAA Ultra** to return to spatial AA.
+
+This experimental path needs an RTX GPU, the NVIDIA OpenGL driver with WGL/D3D11 sharing and the optional local NGX bridge. Split screen and an unavailable bridge use SMAA Ultra. The regular game build needs no NVIDIA SDK. The bridge and NVIDIA files are excluded from the source and portable kits.
+
+Camera reprojection uses scene depth. Visible opaque car and traffic parts also use the last matched model pose. A camera cut or missing frame clears history. Unmatched LOD transitions, particles and transparent surfaces can still show temporal artifacts.
+
+To build the optional bridge after local installation, obtain the [NVIDIA DLSS SDK](https://github.com/NVIDIA/DLSS/tree/9981c6350dc58c0ce21f024fd65e31e851c31689) separately and review its terms. From an x64 Visual Studio developer prompt at the kit root run `python src/dlaa/build.py "C:\path\to\DLSS"`. This installs the bridge, the release library and its license in `Local/DLAA` for local use. Close the game first.
+
 ## Graphics Test 01
 
 This local preview builds on Wheel Test 05. Use a separate folder to keep your current installation and settings.
