@@ -1,4 +1,4 @@
-OUTRUN 2 SP SDX    /    TESTE DE VOLANTE 03
+OUTRUN 2 SP SDX    /    TESTE DE VOLANTE 04
 Logitech G923 • G920 • G29    /    Windows x64
 
 Comece em uma pasta nova. Mantenha sua instalação RC4 separada.
@@ -15,6 +15,16 @@ Este pacote é experimental. Ainda precisamos de testes com volantes físicos.
    A instalação baixa as ferramentas e compila o jogo no seu PC.
    Comece em 1080p e 60 Hz. Clique em Save & play.
    O indicador XInput do instalador verifica apenas controles comuns.
+
+Botões e ajustes
+   No menu inicial, pressione W. Na prévia, pressione B no teclado.
+   Atribua Start, câmera, voltar, pausa, marcha acima, marcha abaixo,
+   ficha e as duas faixas de música. Enter pula e limpa a ação atual.
+   Esc encerra a atribuição. Na prévia, Enter salva.
+   T abre os ajustes de direção, zonas mortas e forças. J seleciona
+   os pedais e reinicia a calibração. K seleciona o câmbio USB e S
+   configura as duas trocas sequenciais. E grava Local\Wheel-share.txt
+   e substitui a exportação anterior. I importa com as forças desligadas.
 
 Perfis por volante
    Pressione 1, 2 ou 3 em Wheel setup. Na prévia, um perfil vazio copia

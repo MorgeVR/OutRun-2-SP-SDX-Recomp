@@ -23,3 +23,7 @@ Setup may also download the official Zstandard extractor from https://github.com
 The list in packages.lock pins packages used only during a local installation. Neither archive distributes MSYS2, Python, Capstone, GCC, MinGW, SDL2, OpenAL Soft, GLEW, zlib or their DLLs. The user obtains these from MSYS2 or their own verified package cache. Their respective licenses apply. Do not distribute Local or a configured game folder.
 
 No new blanket license is granted here for project-specific changes. The project owner should choose terms for those changes before public distribution. Existing notices remain in effect.
+
+## Wheel Test 04
+
+Wheel presets, pedal and shifter selection, profile exchange, engine pitch playback and an AMD pause panel fallback were added in this build. The force adjustments in or2_wheel.h retain the CC BY-NC-SA 4.0 terms above. Device identification references include the [Linux steering wheel compatibility table](https://github.com/JacKeTUs/linux-steering-wheels) and [G25 USB ID](https://devicehunt.com/view/type/usb/vendor/046D/device/C299).

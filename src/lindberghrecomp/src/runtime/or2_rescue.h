@@ -15,7 +15,7 @@ static void padKey(char key[640],SDL_GameController *p){
 }
 static void pad_event(const SDL_Event *e){
  if(e->type==SDL_CONTROLLERDEVICEADDED){
-  int ix=e->cdevice.which;if(wtShifter(ix))return;
+  int ix=e->cdevice.which;if(wtPeripheral(ix))return;
   if((virtual_pad[0]||virtual_pad[1])&&!SDL_JoystickIsVirtual(ix))return;
   SDL_JoystickID id=SDL_JoystickGetDeviceInstanceID(ix);
   if(id<0||isPad(0,id)||isPad(1,id))return;
@@ -46,7 +46,7 @@ static void pad_event(const SDL_Event *e){
   for(int i=0;i<2;i++)if(isPad(i,e->cdevice.which)){
    int active=i==pad_slot(driver_id());
    if(i==rumbling||i==triggerSlot)stop_motors();
-   if(wtPad(g_pad[i]))wtCloseLever();
+   if(wtPad(g_pad[i])){wtCloseLever();wtClosePedals();}
    wheelClose(i);
    SDL_GameControllerClose(g_pad[i]);g_pad[i]=NULL;
    if(pair&&i==split_id-1)InterlockedAnd(&pair->connected,~(1<<i));

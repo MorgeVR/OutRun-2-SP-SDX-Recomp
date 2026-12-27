@@ -559,11 +559,12 @@ static int wtReadLever(SDL_GameController *p){
    static Uint32 next;
    Uint32 now=SDL_GetTicks();
    if(next&&!SDL_TICKS_PASSED(now,next))return 0;
-   next=now+1000;wtLever=wtOpenLever();
+   next=now+1000;wtLever=*wt.shifter?wtOpenGuid(wt.shifter):wtOpenLever();
    if(!wtLever)return 0;
    fprintf(stderr,"[wheel] USB shifter connected, %d buttons\n",SDL_JoystickNumButtons(wtLever));
  }
- return wtLeverStep(wtLever,&wt,inRace()&&!g_pause_requested&&!notice_active(),&wtLeverArmed);
+ int balancing=rd32(GVA(0x8303cf4))==10&&pedal(p,1)>16000;
+ return wtLeverStep(wtLever,&wt,(inRace()||balancing)&&!g_pause_requested&&!notice_active(),&wtLeverArmed);
 }
 static void pad_poll(void)
 {
@@ -1371,6 +1372,7 @@ int host_window_open(const char *title)
 
     wtFromLauncher();
     if(wtActive&&wt.lever[0])atexit(wtCloseLever);
+    if(wtActive&&*wt.pedals)atexit(wtClosePedals);
     if(split_id&&getenv("OR2_PROBE")&&getenv("OR2_VIRTUAL")){
       for(int i=0;i<2;i++){
         int n=getenv("OR2_RESCUE_TEST")?testPad(i):SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER,6,15,0);
@@ -2488,6 +2490,35 @@ static void pause_quad(float x, float y, float w, float h, int flip)
     glEnd();
 }
 
+/* The GDI panel is opaque and stored top-down. Copy it directly on AMD,
+   independently of the game's legacy texture combiners and ARB programs.
+   Keep the textured path for multisampled draw buffers and Photo Mode. */
+static int pausePanelBlit(GLuint texture,float x,float y,float width,float height,int screenHeight)
+{
+    const char *vendor=(const char *)glGetString(GL_VENDOR);
+    int force=getenv("OR2_PROBE")&&getenv("OR2_TEST_PANEL_BLIT");
+    if(!force&&(!vendor||(!strstr(vendor,"ATI")&&!strstr(vendor,"AMD"))))return 0;
+    GLint samples=0,previous=0;
+    glGetIntegerv(GL_SAMPLE_BUFFERS,&samples);
+    if(samples)return 0;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&previous);
+    GLuint fbo=0;glGenFramebuffers(1,&fbo);
+    if(!fbo)return 0;
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,fbo);
+    glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,texture,0);
+    glReadBuffer(GL_COLOR_ATTACHMENT0);
+    GLenum status=glCheckFramebufferStatus(GL_READ_FRAMEBUFFER);
+    int ok=status==GL_FRAMEBUFFER_COMPLETE;
+    if(ok){
+        glBlitFramebuffer(0,0,PANEL_W*3,PANEL_H*3,(int)lrintf(x),screenHeight-(int)lrintf(y),
+                          (int)lrintf(x+width),screenHeight-(int)lrintf(y+height),GL_COLOR_BUFFER_BIT,GL_LINEAR);
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,(GLuint)previous);
+    glDeleteFramebuffers(1,&fbo);
+    static int reported;
+    if(!reported){reported=1;fprintf(stderr,"[pause] panel blit %s (status %x)\n",ok?"enabled":"fallback",status);}
+    return ok;
+}
 static void pause_draw(PauseMenu *menu)
 {
     if (menu->photo && menu->filter_dirty) {
@@ -2542,8 +2573,9 @@ static void pause_draw(PauseMenu *menu)
     glBindTexture(GL_TEXTURE_2D, menu->panel);
     glColor3f(1, 1, 1);
     float left = (w - (PANEL_W + (menu->settings_page == 1 ? 260 : 0))*scale)/2;
-    pause_quad(left + (menu->settings_page == 1 ? 260*scale : 0), (h - PANEL_H*scale)/2,
-               PANEL_W*scale, PANEL_H*scale, 0);
+    float panelX=left+(menu->settings_page==1?260*scale:0),panelY=(h-PANEL_H*scale)/2;
+    if(!pausePanelBlit(menu->panel,panelX,panelY,PANEL_W*scale,PANEL_H*scale,h))
+        pause_quad(panelX,panelY,PANEL_W*scale,PANEL_H*scale,0);
     if(menu->settings_page==1){
         float x=left,y=h*.5f-130*scale;
         glDisable(GL_TEXTURE_2D);
@@ -2609,6 +2641,7 @@ static int hotd4_pause_loop(int w, int h)
     glDisable(GL_SCISSOR_TEST); glDisable(GL_DEPTH_TEST);
     glDisable(GL_STENCIL_TEST); glDisable(GL_CULL_FACE);
     glDisable(GL_ALPHA_TEST); glDisable(GL_LIGHTING); glDisable(GL_FOG);
+    glDisable(GL_COLOR_LOGIC_OP);
     glDisable(GL_BLEND); glDisable(GL_FRAMEBUFFER_SRGB);
     glDisable(GL_VERTEX_PROGRAM_ARB); glDisable(GL_FRAGMENT_PROGRAM_ARB);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);

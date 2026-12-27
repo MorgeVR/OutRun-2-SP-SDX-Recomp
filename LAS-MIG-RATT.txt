@@ -1,15 +1,30 @@
-OUTRUN 2 SP SDX     /     LOGITECH • RATTEST 3
+OUTRUN 2 SP SDX     /     RATTEST 04
 Windows x64, experimentell version baserad på RC4 och PR 2 + 3.
 
 KOM IGÅNG
 • Packa upp i en ny skrivbar mapp. Håll testet separat från RC4.
   Kör Start.exe. Du behöver egna uppackade SDX 1.003-filer.
   Välj spelmappen, Verify och Build & install i så fall.
-• Anslut en G29, G920 eller G923 med pedaler och ström före start.
-  Kontrollera i Logitech G HUB att ratten och pedalerna känns igen.
+• Anslut en ratt med pedaler och ström före start.
+  Kontrollera i joy.cpl att ratten och pedalerna känns igen.
   Låt ratten göra klart sin egen kalibrering. Ha tangentbordet nära.
 • Håll Shift vid start för att välja skärm och grafik. Testversionen
   börjar i 1080p och 60 Hz. Guidens XInput-rutor gäller handkontroller.
+
+NYTT I RATTEST 04
+• W öppnar inställningarna. Tab växlar USB-enhet om ratten saknas.
+  Universalprofilen har ingen FFB. KD3 känns igen via produktnamnet.
+• J väljer pedaler i rattbasen eller en separat USB-enhet och startar
+  om kalibreringen. K i förhandsvisningen väljer USB-växelspak.
+  Tryck S och lär in uppväxling, neutralläge och nedväxling.
+• T öppnar finjustering. Ändra rattutslag, dödzoner, centrering,
+  dämpning och FFB-gräns med pilarna. 50 % ger fullt rattutslag i
+  spelet efter halva den kalibrerade rörelsen. Enter går tillbaka.
+• E skriver över Local\Wheel-share.txt med vald profil. I läser in
+  filen för samma modell och pedaltyp utan att aktivera FFB.
+  Välj USB-enheter lokalt. Granska staplarna innan du sparar.
+• Håll bromsen inne på musikvalsskärmen och växla för att ändra
+  ljudbalansen. På Xbox används LT och styrkorset upp eller ned.
 
 RATTPROFILER
 Välj 1, 2 eller 3 i Wheel setup. En ny profil kopierar den färdiga
@@ -50,10 +65,10 @@ FORCE FEEDBACK
   kommandon. Combined blandar dem. Original och Combined kan kräva
   omstart. Om drivrutinen saknar stöd går det att köra utan rattkrafter.
 • Detta är ett hårdvarutest. Stödet har inte verifierats med en fysisk
-  ratt. Det gäller en Logitech-ratt åt gången.
+  ratt. Det gäller en ratt åt gången.
 
 ANTECKNA GÄRNA
-Modell, Windows-version, G HUB-version, om staplarna visar rätt,
+Modell, Windows-version, drivrutin, om staplarna visar rätt,
 styrkänsla i kurvor, paus och Alt+Tab. För felsökning finns raderna
 [wheel] i Local\runtime.log eller Local\versus-p1.log och versus-p2.log.
 Dela inga spelfiler, sparfiler eller privata sökvägar.

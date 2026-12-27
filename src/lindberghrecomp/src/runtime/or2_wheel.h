@@ -162,6 +162,8 @@ static void wheelSend(int slot,const WheelForces *f){
  SDL_LockJoysticks();
  if(w->dev&&SDL_AtomicGet(&wheelLive)&&wtPower()&&!w->pending){
   WheelForces limited=*f;
+  limited.spring*=wt.spring*.01f;limited.saturation*=wt.spring*.01f;
+  limited.damper*=wt.damper*.01f;f=&limited;
   /* Cap the sum of the requested amplitudes, including condition saturation. */
   float sum=fabsf(f->constant)+unit(f->saturation)+unit(f->damper)+unit(f->sine);
   float limit=wt.gain*.01f;

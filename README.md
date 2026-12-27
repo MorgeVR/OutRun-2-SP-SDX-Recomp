@@ -2,7 +2,31 @@
 
 An unofficial Windows x64 port for the SDX 1.003 revision. This kit ships no game executable, generated game code, graphics, audio, saves or other original game files. You supply an extracted copy of the supported game. The installer reads that copy, validates 2,063 files and creates a separate local installation.
 
-## Wheel Test 03 • Thrustmaster T300RS and Logitech
+## Wheel Test 04 • Set up your rig
+
+| Family | Experimental presets |
+| --- | --- |
+| Logitech | G25, G27, G29, G920, G923, Driving Force GT |
+| Thrustmaster | T150, TMX, T248, T300RS / GT |
+| MOZA | R3, R5, R9 |
+| Fanatec | CSL DD and GT DD Pro share the DD preset |
+| Turtle Beach | VelocityOne Race KD3 by Windows product name |
+| Universal | Tab cycles devices, including unrecognised wheels. Steering, buttons and pedals only. |
+
+Use one wheel at a time. Presets start with forces off. These are starting values for tuning, not manufacturer calibrations. Driver mode and firmware can change the name and ID. Check input in joy.cpl first. For a KD3 use the [PC setup instructions](https://support.turtlebeach.com/s/article/velocityone-race-kd3-setup-firmware-update?co=en_US&language=en_US). If your device is missing, press **W**, then **Tab** to pick it manually. Tab discards unsaved edits when changing devices. Avoid selecting an ordinary gamepad as a wheel.
+
+| In Wheel setup | Action |
+| --- | --- |
+| J | Cycle pedal devices before calibration. Changing source restarts calibration. Stop at the wheel base for built-in pedals. For a separate USB unit, select its name and use both pedals on that unit. |
+| B | From the preview bind Start / pause, Select / View, Back, extra pause, upshift, downshift, coin and both track controls. Enter skips and clears an action. Esc ends binding. Enter again saves. |
+| K, then S | At the preview choose a USB shifter, then teach two distinct buttons. Delete clears the assignment. |
+| T | At the preview use arrows to adjust range, steering and pedal dead zones, centring, damping and FFB limit. Enter or Esc returns to the preview. 50% range reaches full in-game lock halfway through the calibrated travel. Mechanical stops and driver rotation remain unchanged. |
+| E | Export this preview to Local\Wheel-share.txt, replacing any previous export. This contains calibration, button numbers, seat and tuning. No device GUIDs, personal paths, game files or enabled forces are shared. |
+| I | Import Local\Wheel-share.txt into the selected draft on a matching model and pedal connection type. Select your USB devices locally. Review the meters and bindings. Enter at the preview saves, Esc cancels. Different rims or drivers may require recalibration. |
+
+To share a setup on GitHub, post only the contents of Wheel-share.txt with your model, wheel mode and pedal connection. Never post the Local folder. The game reads the previous test formats as well. Keep a backup before saving because older tests cannot read the new format.
+
+**Audio and graphics** — The mixer now follows signed pitch changes in engine layers and interpolates fractional sample positions. On the music screen hold Brake and shift up or down for sound balance. Default Xbox controls are LT and D-pad up/down. Keyboard defaults are Down Arrow and Z/X. The pause menu also has an Audio mixer. On AMD hardware the standard pause panel tries a direct framebuffer copy for single-sample output. Check for the [pause] panel blit line in the runtime log. Feedback on physical AMD systems is welcome in [#1](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp/issues/1).
 
 **T300RS quick start** — Use the [Thrustmaster PC driver](https://support.thrustmaster.com/en/product/t300rs-en/) and connect the T3PA pedals to the wheel base. Check that the wheel and both pedals respond in Windows before opening Start.exe. For your first drive, disconnect other gamepads, use a fresh installation folder and leave force feedback off.
 
@@ -10,7 +34,7 @@ An unofficial Windows x64 port for the SDX 1.003 revision. This kit ships no gam
 
 **Three profiles per wheel** — In Wheel setup, press **1**, **2** or **3** (keyboard or number pad) to switch. Each slot stores the steering range, pedal calibration, wheel buttons, shifter, Split Screen seat and force limit. Selecting an empty slot from the preview copies the current setup with forces off. Press R to recalibrate from scratch. Enter at the preview saves only the selected slot and makes it the next default for this wheel. Esc returns without saving. Switching is available between sessions at the start menu. These slots are separate from Driver Profiles.
 
-**Optional TH8A** — For a separate [USB connection on PC](https://support.thrustmaster.com/en/kb/1735-en/), use sequential mode. Press S at the calibration preview, move the lever for upshift, return to neutral, then move it for downshift. Return to neutral and press Enter to save. Delete clears the lever mapping. If the lever sends buttons through the wheel base, use B instead. Choose manual transmission in the game. Paddles and the USB lever can both be mapped. Two positions on an H gate can also be assigned as up and down. This build offers sequential shifts only. T3PA pedals on a standalone USB adapter and clutch simulation are outside this test.
+**Optional TH8A** — For a separate [USB connection on PC](https://support.thrustmaster.com/en/kb/1735-en/), use sequential mode. Press S at the calibration preview, move the lever for upshift, return to neutral, then move it for downshift. Return to neutral and press Enter to save. Delete clears the lever mapping. If the lever sends buttons through the wheel base, use B instead. Choose manual transmission in the game. Paddles and the USB lever can both be mapped. Two positions on an H gate can also be assigned as up and down. This build offers sequential shifts only. Use J for standalone USB pedal adapters that report axes. Clutch simulation is outside this test.
 
 **Feedback** — Please [report T300RS results in #4](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp/issues/4). Include your wheel mode, driver version and how the pedals and shifter are connected. If a device is missing, open Wheel setup and share the contents of Local/Wheel-check.txt after reviewing it. Do not share game files or the Local folder.
 
@@ -18,7 +42,7 @@ An unofficial Windows x64 port for the SDX 1.003 revision. This kit ships no gam
 
 Extract into a new folder. Keep your regular RC4 installation separate. This experimental build supports one wheel at a time. Please report Logitech findings in [issue #5](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp/issues/5).
 
-Launch with **Start.exe**. Connect one T300RS, G29, G920 or G923 before opening the menu. **Wheel setup** (W) detects steering and pedals, including inverted or combined axes. Capture each position with Enter. Press B to bind buttons and paddles, P to choose the split-screen seat with a second gamepad, then Enter to save. With a keyboard as Player 2 the wheel is always Player 1. The setup guide's XInput indicator is for gamepads.
+Launch with **Start.exe**. Connect one wheel before opening the menu. **Wheel setup** (W) detects steering and pedals, including inverted or combined axes. Capture each position with Enter. Press B to bind buttons and paddles, P to choose the split-screen seat with a second gamepad, then Enter to save. With a keyboard as Player 2 the wheel is always Player 1. The setup guide's XInput indicator is for gamepads.
 
 Wheel forces default to **off**. In the calibration preview press F to cycle the software limit (off, 5%, 10%, 20%). This is a limit on game requests, not a physical torque measurement. F8 cuts the game's effects for this game process. Start with steering only. Recalibrate with R if the axes look wrong. Hardware testing is pending. Press Enter to rescan if the wheel is missing. Each Wheel setup scan writes a short local report to `Local\Wheel-check.txt`. It records the SDL version, device count, vendor and product IDs, model matches, gamepad detection and selected input counts. It contains no serial numbers or device paths. No report is uploaded automatically.
 

@@ -58,6 +58,7 @@ typedef struct SegaBuf {
     uint32_t data, size;
     uint32_t rate, format, chans;
     int      playing, paused, looping, release;
+    double   pitch;                   /* frequency ratio, 1.0 at zero cents */
     double   pos;                     /* in frames */
     uint32_t loop_start, loop_end, end;   /* bytes */
     float    vol[2];
@@ -173,19 +174,26 @@ static void mix(void *ud, Uint8 *stream, int len)
         uint32_t end = (b->end && b->end <= b->size ? b->end : b->size) / fb;
         uint32_t lend = (b->loop_end && b->loop_end <= b->size ? b->loop_end : b->size) / fb;
         uint32_t lstart = b->loop_start / fb;
-        double step = (b->rate ? b->rate : OUT_RATE) / (double)OUT_RATE;
+        double step = b->pitch * (b->rate ? b->rate : OUT_RATE) / (double)OUT_RATE;
         int chans = b->chans >= 2 ? 2 : 1;
         float gl[2], gr[2];
         for (int ch = 0; ch < chans; ch++) {gains(b,ch,&gl[ch],&gr[ch]);gl[ch]*=gain[b->bus];gr[ch]*=gain[b->bus];}
         for (int i = 0; i < frames; i++) {
             uint32_t f = (uint32_t)b->pos;
             if (b->looping && !b->release ? f >= lend : f >= end) {
-                if (b->looping && !b->release && lend > lstart) { b->pos = lstart + (b->pos - lend); f = (uint32_t)b->pos; }
+                if (b->looping && !b->release && lend > lstart) { b->pos = lstart + fmod(b->pos - lend, lend - lstart); f = (uint32_t)b->pos; }
                 else { b->playing = 0; b->pos = end; break; }
             }
             if (f >= total) { b->playing = 0; break; }
+            /* Interpolate fractional positions across the playback loop, never
+               into the unused tail of the mapped sample buffer. */
+            uint32_t next = f + 1;
+            if (b->looping && !b->release && next >= lend) next = lstart;
+            else if (next >= end || next >= total) next = f;
+            float fraction = (float)(b->pos - f);
             for (int ch = 0; ch < chans; ch++) {
                 float s = sample(b, f, ch);
+                if (fraction) s += (sample(b, next, ch) - s) * fraction;
                 out[2 * i]     += s * gl[ch];
                 out[2 * i + 1] += s * gr[ch];
             }
@@ -380,6 +388,7 @@ static void h_create(CPU *c)
     }
     b->end = b->loop_end = b->size;
     b->vol[0] = b->vol[1] = 1;
+    b->pitch = 1.0;
     b->atten = 1;
     for (int ch = 0; ch < 2; ch++)
         for (int s = 0; s < NSEND; s++) b->route[ch][s] = NOT_ROUTED;
@@ -476,17 +485,22 @@ LOGGED("SetEndLoopOffset", h_set_endloop) LOGGED("SetEndOffset", h_set_end)
 LOGGED("SetSampleRate", h_set_rate)       LOGGED("SetChannelVolume", h_vol)
 LOGGED("SetSendRouting", h_route)         LOGGED("SetSendLevel", h_send)
 LOGGED("SetIOVolume", h_iovol)
-/* SetSynthParam(h, param, value). Param 0 is the voice's attenuation in
- * centibels (HOTD4 sets 21..98); the rest it sets are envelope and filter
- * times left at their "off" value (-12000), which a plain player matches. */
+/* SDX controls individual engine layers in signed cents while keeping
+ * their sample rates fixed. Retuning must not restart the loop. */
+static void synth_value(SegaBuf *b,uint32_t param,int value)
+{
+    if (!param) b->atten = value <= 0 ? 1.0f : (float)pow(10.0, -value / 200.0);
+    else if (param == 1) {
+        if (value < -12000) value = -12000;
+        if (value > 12000) value = 12000;
+        b->pitch = exp2(value / 1200.0);
+    }
+}
 static void h_synth(CPU *c)
 {
     seg_log("SetSynthParam", c);
     SegaBuf *b = buf_of(A32(0));
-    if (b && A32(1) == 0) {
-        int cb = AI32(2);
-        b->atten = cb <= 0 ? 1.0f : (float)pow(10.0, -cb / 200.0);
-    }
+    if (b) { LOCK(); synth_value(b,A32(1),AI32(2)); UNLOCK(); }
     RET(SEGA_OK);
 }
 
@@ -503,10 +517,11 @@ static void h_synth_multi(CPU *c)
         for (uint32_t i = 0; on && p && i < n && i < 16 && shown < 400; i++, shown++)
             fprintf(stderr, "[sega-api]   param %d = %d\n", (int)rd32(p + 8 * i), (int)rd32(p + 8 * i + 4));
     }
-    for (uint32_t i = 0; b && p && i < n && i < 64; i++) {
-        if (rd32(p + 8 * i) != 0) continue;
-        int cb = (int)rd32(p + 8 * i + 4);
-        b->atten = cb <= 0 ? 1.0f : (float)pow(10.0, -cb / 200.0);
+    if (b && p) {
+        LOCK();
+        for (uint32_t i = 0; i < n && i < 64; i++)
+            synth_value(b,rd32(p + 8*i),(int32_t)rd32(p + 8*i + 4));
+        UNLOCK();
     }
     RET(SEGA_OK);
 }

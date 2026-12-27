@@ -250,7 +250,7 @@ static void draw(HDC d){
       swprintf(s,128,L"%u km/h",oldPeak);label(d,675,435,28,1,ICE,s);
     }else label(d,675,281,24,1,WHITE,L"No records yet");
  }
- const wchar_t *hint=sub==START?(row==2?L"Choose drivers and view records":row==3?L"Calibrate wheel, pedals and shifter":row==4?L"Return to desktop":row?L"Two players   /   One screen":L"Classic arcade modes"):
+ const wchar_t *hint=sub==START?(row==2?L"Choose drivers and view records":row==3?L"W   Wheel setup     /     B at preview binds buttons and paddles":row==4?L"Return to desktop":row?L"Two players   /   One screen":L"Classic arcade modes"):
    sub==SPLIT?(row==3?L"← →   Best of 3 or 5     /     A   Start cup":row==2?L"One race with a rematch option":L"Choose the layout and controls"):
    sub==EDIT_NAME?L"Type a name or choose letters.  _   Space":
    sub==PROFILES?(row==3?L"Shared records are kept separately":L"← →   Select driver     /     A   Rename"):L"";
@@ -267,7 +267,7 @@ static SDL_GameController *device[8];
 static void scan(void){
  for(int i=0;i<pads;i++)SDL_GameControllerClose(device[i]);
  pads=0;
- for(int i=0;i<SDL_NumJoysticks()&&pads<8;i++)if(!wtShifter(i)&&SDL_IsGameController(i)){
+ for(int i=0;i<SDL_NumJoysticks()&&pads<8;i++)if(!wtPeripheral(i)&&SDL_IsGameController(i)){
    SDL_GameController *p=SDL_GameControllerOpen(i);if(p)device[pads++]=p;
  }
  if(!custom)keyboard=pads<2;
