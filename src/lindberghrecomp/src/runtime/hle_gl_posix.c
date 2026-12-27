@@ -635,6 +635,46 @@ static void h_glCompileShaderARB(CPU *c)
     }
 }
 
+/* SDX renders the traffic shadow atlas separately from the player's
+ * stencil volume and the reflection cube. Keep the two FBO attachments
+ * the same size. Never rescale uploaded art or the main framebuffer. */
+static GLint trafficDepth;
+static int trafficScale;
+void or2_glTexImage2D(GLenum target,GLint level,GLint format,GLsizei w,GLsizei h,
+                      GLint border,GLenum layout,GLenum type,const void *data)
+{
+    if(target==GL_TEXTURE_2D && !level && !border && !data && w==1024 && h==512 &&
+       (format==GL_RGBA8 || format==GL_DEPTH_STENCIL)){
+        GLint unpack=0;
+        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING,&unpack);
+        if(unpack){
+            glTexImage2D(target,level,format,w,h,border,layout,type,data);
+            return;
+        }
+        if(!trafficScale){
+            extern int or2_w,or2_h;
+            GLint limit=0;
+            glGetIntegerv(GL_MAX_TEXTURE_SIZE,&limit);
+            int highRes=or2_w>=3200 || or2_h>=1800;
+            trafficScale=highRes && limit>=4096 ? 4 : limit>=2048 ? 2 : 1;
+        }
+        if(format==GL_DEPTH_STENCIL)glGetIntegerv(GL_TEXTURE_BINDING_2D,&trafficDepth);
+        w*=trafficScale;h*=trafficScale;
+    }
+    glTexImage2D(target,level,format,w,h,border,layout,type,data);
+}
+void or2_glViewport(GLint x,GLint y,GLsizei w,GLsizei h)
+{
+    if(trafficScale>1 && trafficDepth && !x && !y && w==1024 && h==512){
+        GLint fb=0,depth=0;
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&fb);
+        if(fb)glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,
+                           GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME,&depth);
+        if(depth==trafficDepth){w*=trafficScale;h*=trafficScale;}
+    }
+    glViewport(x,y,w,h);
+}
+
 /* ARB assembly programs report a rejection through an error position. */
 static void h_glProgramStringARB(CPU *c)
 {
@@ -772,17 +812,15 @@ static void h_glProgramStringARB(CPU *c)
                  "LRP Q0.rgb,C.x,B,r0;\n"
                  "SUB C.rgb,one,Q0;\nMUL A.rgb,A,C;\nMAD Q0.rgb,A,{.14,.14,.14,0},Q0;\n"
                  "LRP_SAT r0.rgb,program.env[30].x,Q0,r0;\nMOV_SAT result.color,r0;\nEND\n":
-                 /* Turquoise scatter fades with distance; reflected highlights
-                    ride on the animated normal and follow the reflection cube. */
-                 "MUL Q0.rgb,t3,t3;\nMUL Q0.rgb,Q0,Q0;\n"
-                 "MUL B.rgb,r0,{.58,.98,.89,1};\n"
-                 "ADD B.rgb,B,{.0,.177,.045,0};\n"
-                 "SUB C.rgb,one,B;\nMUL Q0.rgb,Q0,C;\n"
-                 "MAD B.rgb,Q0,{.79,.72,.56,0},B;\n"
+                 /* Preserve the stage palette. Reflected light and wave crests
+                    add a scalar amount of white in the remaining headroom. */
+                 "DP3_SAT Q0.x,t3,{.2126,.7152,.0722,0};\n"
+                 "MUL Q0.x,Q0.x,Q0.x;\nMUL Q0.x,Q0.x,Q0.x;\n"
                  "ADD A.x,t0.x,t0.y;\nMAD_SAT A.x,A.x,{4.2}.x,{-4.8}.x;\n"
                  "MUL A.x,A.x,A.x;\nMUL A.x,A.x,A.x;\n"
-                 "MAD B.rgb,A.x,{.38,.43,.45,0},B;\n"
-                 "MAX A.w,fog.w,{.78}.x;\nMUL A.w,program.env[30].y,A.w;\nLRP_SAT r0.rgb,A.w,B,r0;\n"
+                 "MUL Q0.x,Q0.x,{.16}.x;\nMAD_SAT Q0.x,A.x,{.28}.x,Q0.x;\n"
+                 "SUB C.rgb,one,r0;\nMAD B.rgb,Q0.x,C,r0;\n"
+                 "MAX A.w,fog.w,{.78}.x;\nMUL_SAT A.w,program.env[30].y,A.w;\nLRP_SAT r0.rgb,A.w,B,r0;\n"
                  "MOV result.color,r0;\nEND\n");
                 src=converted;len=strlen(src);
                 fprintf(stderr,"[coast] material %s\n",paint?"paint":"water");

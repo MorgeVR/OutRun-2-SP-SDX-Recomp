@@ -2318,6 +2318,17 @@
     ]
    ],
    [
+    668,
+    669,
+    [
+     "    extern void or2_glTexImage2D(GLenum,GLint,GLint,GLsizei,GLsizei,GLint,GLenum,GLenum,const void *);\n    or2_glTexImage2D",
+     [
+      16,
+      null
+     ]
+    ]
+   ],
+   [
     669,
     672,
     [
@@ -2360,6 +2371,17 @@
      [
       3,
       33
+     ]
+    ]
+   ],
+   [
+    738,
+    739,
+    [
+     "    extern void or2_glViewport(GLint,GLint,GLsizei,GLsizei);\n    or2_glViewport",
+     [
+      14,
+      null
      ]
     ]
    ],

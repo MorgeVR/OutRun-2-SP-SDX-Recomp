@@ -9,7 +9,7 @@ static struct {GLuint program[10],tex[D_COUNT],fb;int w,h,status,aa,tw,th,valid,
 static GLuint dualTemporal;
 static GLuint flowDestination(void);
 static GLuint motionCopy;
-static GLuint coastProgram(int pass){
+static GLuint coastProgram(int pass,int ultra){
  static const char *body[]={
   "void main(){occlusion();}","void main(){highlights();}","void main(){composite();}",
   "void main(){vec4 o[3];SMAAEdgeDetectionVS(uv,o);outColor=vec4(SMAALumaEdgeDetectionPS(uv,o,scene),0.,1.);}",
@@ -29,13 +29,15 @@ static GLuint coastProgram(int pass){
     ((or2_w==3840&&or2_h==1080)||(or2_w==1920&&or2_h==2160)))
   version="#version 420 compatibility\n#define OR2_GATHER_DEPTH 1\n";
  const char *vs="out vec2 uv;void main(){gl_Position=gl_Vertex;uv=gl_Vertex.xy*.5+.5;}";
- const char *decl="#define SMAA_GLSL_3 1\n#define SMAA_PRESET_HIGH 1\n#define SMAA_RT_METRICS metrics\n"
+ const char *preset=ultra?"#define SMAA_PRESET_ULTRA 1\n":"#define SMAA_PRESET_HIGH 1\n";
+ const char *colorEdges="void main(){vec4 o[3];SMAAEdgeDetectionVS(uv,o);outColor=vec4(SMAAColorEdgeDetectionPS(uv,o,scene),0.,1.);}";
+ const char *decl="#define SMAA_GLSL_3 1\n#define SMAA_RT_METRICS metrics\n"
   "uniform vec4 metrics;uniform sampler2D scene,aux,lightMap;in vec2 uv;out vec4 outColor;\n";
  GLuint p=glCreateProgram();GLint ok;char log[2048];
  for(int i=0;i<2;i++){
-  const char *src[]={version,i?(!smaa?coastGLSL:decl):vs,i&&smaa?coastSMAA:"","\n",i?(pass==10?dual:body[pass]):""};
+  const char *src[]={version,i&&smaa?preset:"",i?(!smaa?coastGLSL:decl):vs,i&&smaa?coastSMAA:"","\n",i?(pass==10?dual:ultra&&pass==3?colorEdges:body[pass]):""};
   GLuint sh=glCreateShader(i?GL_FRAGMENT_SHADER:GL_VERTEX_SHADER);
-  glShaderSource(sh,5,src,NULL);glCompileShader(sh);glGetShaderiv(sh,GL_COMPILE_STATUS,&ok);
+  glShaderSource(sh,6,src,NULL);glCompileShader(sh);glGetShaderiv(sh,GL_COMPILE_STATUS,&ok);
   if(!ok){glGetShaderInfoLog(sh,sizeof log,NULL,log);fprintf(stderr,"[coast] shader %d error %s\n",pass,log);glDeleteShader(sh);glDeleteProgram(p);return 0;}
   glAttachShader(p,sh);glDeleteShader(sh);
  }
@@ -54,15 +56,24 @@ static void coastAlloc(int id,int w,int h,GLenum internal,GLenum fmt,const void 
  glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
  glTexImage2D(GL_TEXTURE_2D,0,internal,w,h,0,fmt,id==D_Z?GL_UNSIGNED_INT:GL_UNSIGNED_BYTE,data);
 }
+/* Ultra changes edge detection and the weight search only. Share the
+   neighbourhood blend and lookup tables. Fall back as a pair on older GL. */
+static GLuint ultraSMAA[2];
+static int ultraReady;
 static void coastInit(int w,int h){
  if(!coast.status){
   coast.status=-1;
-  for(int i=0;i<10;i++)if(!(coast.program[i]=coastProgram(i)))return;
-  if(compact4K()&&GLEW_VERSION_4_5&&GLEW_NV_shading_rate_image)dualTemporal=coastProgram(10);
+  for(int i=0;i<10;i++)if(!(coast.program[i]=coastProgram(i,0)))return;
+  if(compact4K()&&GLEW_VERSION_4_5&&GLEW_NV_shading_rate_image)dualTemporal=coastProgram(10,0);
   glGenFramebuffers(1,&coast.fb);glGenTextures(D_COUNT,coast.tex);
   coastAlloc(D_AREA,AREATEX_WIDTH,AREATEX_HEIGHT,GL_RG8,GL_RG,areaTexBytes);
   coastAlloc(D_SEARCH,SEARCHTEX_WIDTH,SEARCHTEX_HEIGHT,GL_R8,GL_RED,searchTexBytes);
   coast.status=1;
+ }
+ if(coast.status>0&&current.fx[5]==2&&!current.advanced[2]&&!ultraReady){
+  ultraSMAA[0]=coastProgram(3,1);ultraSMAA[1]=coastProgram(4,1);
+  ultraReady=ultraSMAA[0]&&ultraSMAA[1]?1:-1;
+  fprintf(stderr,"[coast] SMAA Ultra %s\n",ultraReady>0?"ready":"failed, using High");
  }
  if(coast.w==w&&coast.h==h)return;
  coast.w=w;coast.h=h;
@@ -75,7 +86,7 @@ static void coastInit(int w,int h){
  coastAlloc(D_SCENE,w,h,GL_RGBA8,GL_RGBA,NULL);
  coastAlloc(D_EDGES,w,h,GL_RG8,GL_RG,NULL);
  coastAlloc(D_WEIGHT,w,h,GL_RGBA8,GL_RGBA,NULL);
- fprintf(stderr,"[coast] scene %dx%d ready, SMAA 1x high\n",w,h);
+ fprintf(stderr,"[coast] scene %dx%d ready\n",w,h);
 }
 static void coastHistory(void){
   if(coast.tw!=or2_w||coast.th!=or2_h){
@@ -93,7 +104,7 @@ static int receiversStart(GLuint depth);
 static void receiversEnd(void);
 static void coastPrepare(void){
  const int *opt=current.advanced;
- if(coast.status||!(opt[0]||opt[1]||opt[2]||opt[3]))return;
+ if(coast.status||!(current.fx[5]==2||opt[0]||opt[1]||opt[2]||opt[3]))return;
  GLint prog,unit,texture;
  glGetIntegerv(GL_CURRENT_PROGRAM,&prog);
  glGetIntegerv(GL_ACTIVE_TEXTURE,&unit);glActiveTexture(GL_TEXTURE0);
@@ -158,7 +169,9 @@ static int coastPass(int n,int dst,GLuint target,int src,int aux,int glow){
   glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,coastDepth);
  }else coastBind(1,D_Z);
  coastBind(2,aux);coastBind(3,glow);
- GLuint p=n==10?dualTemporal:coast.program[n];glUseProgram(p);
+ GLuint p=n==10?dualTemporal:coast.program[n];
+ if((n==3||n==4)&&current.fx[5]==2&&ultraReady>0)p=ultraSMAA[n-3];
+ glUseProgram(p);
  glUniform1f(glGetUniformLocation(p,"nearZ"),sceneNear());
  if(n==2){
   float shutter=0;

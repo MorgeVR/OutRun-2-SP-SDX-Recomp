@@ -2886,13 +2886,13 @@ static int hotd4_pause_loop(int w, int h)
                 else if(page==ADVANCED&&row<4){draft.advanced[row]=(draft.advanced[row]+4+d)%4;}
                 else if(page==COAST){
                     if(!row)coastPreset(&draft,(draft.style+4+d)%4);
-                    else if(row==6)selectAA((raceAA(&draft)+6+d)%6);
+                    else if(row==6)selectAA((raceAA(&draft)+7+d)%7);
                     else if(row>=1&&row<=12)draft.fx[row-1]=(draft.fx[row-1]+4+d)%4;
                 }else if(page==VIDEO){
                     if(row==0)draft.resolution=(draft.resolution+RES_COUNT+d)%RES_COUNT;
                     if(row==1)draft.bloom=(draft.bloom+16+d)%16;
                     if(row==2)draft.sun=(draft.sun+16+d)%16;
-                    if(row==3)selectAA((raceAA(&draft)+6+d)%6);
+                    if(row==3)selectAA((raceAA(&draft)+7+d)%7);
                     if(row==7)draft.refresh^=1;
                     if(row==6)draft.display=(draft.display+3+d)%3;
                     if(row==5)draft.reflect=(draft.reflect+3+d)%3;

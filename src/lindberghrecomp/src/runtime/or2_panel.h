@@ -255,7 +255,7 @@ static void or_draw(HDC dc,HFONT title,HFONT item,HFONT hint){
   const wchar_t *tips[]={L"Keep small roadside objects visible longer",L"Delay model changes for traffic and scenery",L"More precision at distance, closer near clipping",L"Smooth edges on fences and foliage",L"Tyre smoke, gravel, sparks and water spray",L"Speed blur at the sides / HUD stays sharp",L"Restore original scene detail",L"Save and return to Pit stop"};
   pause_text(dc,hint,34,98,tips[row],ice);
  }
- if(page==COAST)pause_text(dc,hint,34,98,row==6?L"Race AA   /   Applied on resume":row==13?L"Reflections, maps, TAA and HDR":row==11?L"Adjust darkness under the car":row==12?L"Adjust edge softness only":split_id?L"Applied to both drivers on resume":L"Left / right to tune    * Customized",ice);
+ if(page==COAST)pause_text(dc,hint,34,98,row==6?aaHint():row==13?L"Reflections, maps, TAA and HDR":row==11?L"Adjust darkness under the car":row==12?L"Adjust edge softness only":split_id?L"Applied to both drivers on resume":L"Left / right to tune    * Customized",ice);
  if(page==RESCUE){
    int i=lostSlot();
    swprintf(sub,128,L"PLAYER %d    /    %ls",i+1,g_pad[i]?L"CONTROLLER DETECTED":L"DISCONNECTED");
@@ -270,7 +270,7 @@ static void or_draw(HDC dc,HFONT title,HFONT item,HFONT hint){
    pause_text(dc,hint,34,98,tips[row],ice);
  }
  if(page==PERFORMANCE)benchPanel(dc,item,hint,ice,gold,white);
- if(page==VIDEO)pause_text(dc,hint,34,101,row==3?L"Race AA   /   Applied on resume":row==7?flowHint():L"Restart for size, mode or reflections",ice);
+ if(page==VIDEO)pause_text(dc,hint,34,101,row==3?aaHint():row==7?flowHint():L"Restart for size, mode or reflections",ice);
  if(page==QUIT_GAME)pause_text(dc,item,34,157,returnChoice==2?(split_id?L"Both cars will restart together.":L"Return to the starting grid.") : split_id?L"The race will end for both players.":L"Your current run will end.",ice);
  if(page==RELOAD){
    wcscpy(sub,L"Restart to apply your changes.");

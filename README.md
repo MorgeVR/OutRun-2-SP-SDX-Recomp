@@ -2,6 +2,15 @@
 
 An unofficial Windows x64 port for the SDX 1.003 revision. This kit ships no game executable, generated game code, graphics, audio, saves or other original game files. You supply an extracted copy of the supported game. The installer reads that copy, validates 2,063 files and creates a separate local installation.
 
+## Graphics Test 01
+
+This local preview builds on Wheel Test 05. Use a separate folder to keep your current installation and settings.
+
+- **Graphics → Anti-aliasing → SMAA Ultra** uses color edges and a longer diagonal and horizontal search. It processes each frame independently before the HUD. SMAA 1x and all three TAA levels remain available. Choose **Apply settings** to save.
+- **Deluxe graphics → Enhanced water → High** keeps the stage colors and adds moving reflections and highlights.
+- **CRT shaders** use a pixel-aligned phosphor pattern with subtler scanlines at 4K. Try **Sharp CRT** for an aperture grille, **Arcade CRT** for a staggered pattern or **DX 46"** for softer projection. Intensity zero bypasses the filter.
+- **Traffic shadows** use a higher resolution depth atlas, up to 4096 × 2048 at 4K. The separate player car shadow controls still work as before.
+
 ## Wheel Test 05 • Set up your rig
 
 **Paddles and a separate USB shifter** can now work together. In **W → B**, bind Shift up and Shift down first. A conflict names the old action. Press the same button again to move it, choose a different button, or press Enter to leave the current action empty. Previous and Next track change the music while driving.
