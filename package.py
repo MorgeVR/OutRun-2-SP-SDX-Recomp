@@ -5,7 +5,7 @@ import hashlib, os, re, shutil, subprocess, tempfile, zipfile
 root = Path(__file__).resolve().parent
 listing = root / 'release.lock'
 dist = root / 'dist'
-version = '0.8.0-rc4-wheel2'
+version = '0.8.0-rc4-wheel3'
 def require(ok, message):
     if not ok:
         raise SystemExit(message)

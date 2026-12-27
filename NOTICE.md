@@ -12,9 +12,9 @@ This is an unofficial desktop project. No affiliation with or endorsement by the
 * The model of the cabinet's wheel boards in [or2_board.h](src/lindberghrecomp/src/runtime/or2_board.h) is adapted from njz3's force feedback in the same project, under the same CC BY-NC-SA 4.0 terms. Its shortened start-up, used in [wheel_boards.py](src/lindberghrecomp/tools/recomp/wheel_boards.py), and the menu notches follow Endprodukt's work there.
 * The portable guide draws its own interface. The setup executable is built from the two included C# files. It contains no executable resources from the game.
 
-## Logitech Wheel Test 02
+## Wheel Test 03
 
-Based on [antonioneves69’s PR #3](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp/pull/3) including [PR #2](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp/pull/2). Changes to wheel force handling include opt-in limits, focus checks, short renewable effects and stop retries. Those adaptations of the wheel force code retain [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). The separate launcher setup handles Logitech input calibration and assignment. This build also bounds guest serial descriptors and retains the original centring timeout. The code in or2_board.h and wheel_boards.py retains the CC BY-NC-SA 4.0 terms described above.
+Based on [antonioneves69’s PR #3](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp/pull/3) including [PR #2](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp/pull/2). Changes to wheel force handling include opt-in limits, focus checks, short renewable effects and stop retries. Those adaptations of the wheel force code retain [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). The separate launcher setup handles input calibration and assignment for Logitech and Thrustmaster devices. Wheel Test 03 adds T300RS detection, T3PA calibration through the wheel base and optional TH8A sequential button bindings. This build also bounds guest serial descriptors and retains the original centring timeout. The code in or2_board.h and wheel_boards.py retains the CC BY-NC-SA 4.0 terms described above.
 
 ## External dependencies
 

@@ -190,7 +190,7 @@ sealed class Setup:Form {
     t+=String.Format("P{0}   Steer {1:+0;-0;0}%   LT {2}   RT {3}   {4}      ",i+1,s.x*100/32768,s.brake,s.gas,button);
    }
   }
-  pad.Text=String.IsNullOrEmpty(t)?"Keyboard ready    /    Press W in the game menu for Wheel setup":t;
+  pad.Text=String.IsNullOrEmpty(t)?"Wheel setup    /    Press W in the game menu after installation":t;
  }
  protected override void OnPaint(PaintEventArgs e){
   base.OnPaint(e);Graphics g=e.Graphics;g.ScaleTransform(scale,scale);g.SmoothingMode=SmoothingMode.AntiAlias;

@@ -2,13 +2,21 @@
 
 An unofficial Windows x64 port for the SDX 1.003 revision. This kit ships no game executable, generated game code, graphics, audio, saves or other original game files. You supply an extracted copy of the supported game. The installer reads that copy, validates 2,063 files and creates a separate local installation.
 
-## Logitech Wheel Test 02
+## Wheel Test 03 • Thrustmaster T300RS and Logitech
+
+**T300RS quick start** — Use the [Thrustmaster PC driver](https://support.thrustmaster.com/en/product/t300rs-en/) and connect the T3PA pedals to the wheel base. Check that the wheel and both pedals respond in Windows before opening Start.exe. For your first drive, disconnect other gamepads, use a fresh installation folder and leave force feedback off.
+
+**Calibrate** — Press W at the game menu. Cycle each pedal once and release it. With Enter, capture centre, left, right, full accelerator and full brake in order. Release the other pedal before each reading. Leave the clutch alone. Check that the bars return to zero. Press B to map Start, View, pause, paddles, coin and music controls. Press Enter to skip a button or Esc to end button assignment. Save with Enter at the preview.
+
+**Optional TH8A** — For a separate [USB connection on PC](https://support.thrustmaster.com/en/kb/1735-en/), use sequential mode. Press S at the calibration preview, move the lever for upshift, return to neutral, then move it for downshift. Return to neutral and press Enter to save. Delete clears the lever mapping. If the lever sends buttons through the wheel base, use B instead. Choose manual transmission in the game. Paddles and the USB lever can both be mapped. Two positions on an H gate can also be assigned as up and down. This build offers sequential shifts only. T3PA pedals on a standalone USB adapter and clutch simulation are outside this test.
+
+**Feedback** — Please [report T300RS results in #4](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp/issues/4). Include your wheel mode, driver version and how the pedals and shifter are connected. If a device is missing, open Wheel setup and share the contents of Local/Wheel-check.txt after reviewing it. Do not share game files or the Local folder.
 
 **Português do Brasil** · [Guia de instalação e calibração](LEIA-ME-G923.txt)
 
-Extract into a new folder. Keep your regular RC4 installation separate. This experimental build supports one Logitech wheel at a time. Please report your findings in [issue #5](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp/issues/5).
+Extract into a new folder. Keep your regular RC4 installation separate. This experimental build supports one wheel at a time. Please report Logitech findings in [issue #5](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp/issues/5).
 
-Launch with **Start.exe**. Connect one G29, G920 or G923 before opening the menu. **Wheel setup** (W) detects steering and pedals, including inverted or combined axes. Capture each position with Enter. Press B to bind buttons and paddles, P to choose the split-screen seat with a second gamepad, then Enter to save. With a keyboard as Player 2 the wheel is always Player 1. The setup guide's XInput indicator is for gamepads.
+Launch with **Start.exe**. Connect one T300RS, G29, G920 or G923 before opening the menu. **Wheel setup** (W) detects steering and pedals, including inverted or combined axes. Capture each position with Enter. Press B to bind buttons and paddles, P to choose the split-screen seat with a second gamepad, then Enter to save. With a keyboard as Player 2 the wheel is always Player 1. The setup guide's XInput indicator is for gamepads.
 
 Wheel forces default to **off**. In the calibration preview press F to cycle the software limit (off, 5%, 10%, 20%). This is a limit on game requests, not a physical torque measurement. F8 cuts the game's effects for this game process. Start with steering only. Recalibrate with R if the axes look wrong. Hardware testing is pending. Press Enter to rescan if the wheel is missing. Each Wheel setup scan writes a short local report to `Local\Wheel-check.txt`. It records the SDL version, device count, vendor and product IDs, model matches, gamepad detection and selected input counts. It contains no serial numbers or device paths. No report is uploaded automatically.
 
@@ -65,6 +73,6 @@ Everything created during use stays under **Local**. Move the entire extracted f
 * **Local/OutRun.ini** and **Local/display.txt** store your preferences. **Local/Backups** contains settings snapshots. Restore settings loads the previous snapshot and saves your current settings first.
 * The launcher, driver profiles, records, ghost runs, photos and custom music all live under Local. Put your own music in **Local/Custom Radio**. The pause menu contains graphics, controls, sound, arcade settings, camera, photo and Time Attack options.
 * The setup benchmark applies the selected settings, uses isolated test records and reports average presentation rate and p99 interval for a short driving sample. It cannot certify sustained performance over a full race. 120 Hz adds interpolated frames where supported. Simulation remains at 60 ticks per second.
-* For updates, close the game, back up Local and extract the new kit over the existing kit. Reopen setup and choose **Upgrade** or **Rebuild**. Leave the dump field empty to reuse verified local files, or select the original folder to repair modified files. Only listed game files are replaced during repair. User data is never part of a public build.
+* Keep this hardware test separate from the regular release. Retain the original installation and your backups.
 * After a move or update, hold Shift while starting the kit. Leave the game folder field empty and choose **Verify**. The guide checks the local game files, required runtime files and settings. If it reports invalid settings, back up your INI and restore a known good snapshot before applying changes.
 * Keep Local private. **Never upload a configured installation**. Use the source ZIP for a repository and attach the clean portable ZIP to a release. See [BUILD.md](BUILD.md) and [NOTICE.md](NOTICE.md).

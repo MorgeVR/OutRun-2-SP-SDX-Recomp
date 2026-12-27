@@ -1,4 +1,4 @@
-OUTRUN 2 SP SDX     /     LOGITECH • RATTEST 2
+OUTRUN 2 SP SDX     /     LOGITECH • RATTEST 3
 Windows x64, experimentell version baserad på RC4 och PR 2 + 3.
 
 KOM IGÅNG

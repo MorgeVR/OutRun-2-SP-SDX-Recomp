@@ -526,6 +526,7 @@ static unsigned as_p2(unsigned b)
     return (b & CAB_P1_START ? CAB_P2_START : 0) | (b & gun) << CAB_P2_SHIFT | (b & joy) << CAB_P2_JOY_SHIFT;
 }
 
+static void wtCloseLever(void);
 #include "or2_rescue.h"
 
 /* One step on press. Track both pads so a held input cannot fire on handover. */
@@ -545,6 +546,25 @@ static void track_poll(int slot,int sync){
  if(now<0||now>=n)now=press==1?0:n-1;
  tuneTrack((now+(press==1?n-1:1))%n);
 }
+static SDL_Joystick *wtLever;
+static int wtLeverArmed;
+static void wtCloseLever(void){
+ if(wtLever)SDL_JoystickClose(wtLever);
+ wtLever=NULL;wtLeverArmed=0;
+}
+static int wtReadLever(SDL_GameController *p){
+ if(!wtActive||!wt.lever[0]||!wtPad(p)){wtLeverArmed=0;return 0;}
+ if(wtLever&&!SDL_JoystickGetAttached(wtLever))wtCloseLever();
+ if(!wtLever){
+   static Uint32 next;
+   Uint32 now=SDL_GetTicks();
+   if(next&&!SDL_TICKS_PASSED(now,next))return 0;
+   next=now+1000;wtLever=wtOpenLever();
+   if(!wtLever)return 0;
+   fprintf(stderr,"[wheel] USB shifter connected, %d buttons\n",SDL_JoystickNumButtons(wtLever));
+ }
+ return wtLeverStep(wtLever,&wt,inRace()&&!g_pause_requested&&!notice_active(),&wtLeverArmed);
+}
 static void pad_poll(void)
 {
     static int coin_was[2];
@@ -556,7 +576,11 @@ static void pad_poll(void)
         track_poll(i,0);
         if (g_pad[i]) {
             unsigned b = pad_bits(g_pad[i], &coin,noticeConsumed[i]);
-            if(i==pad_slot(driver_id()))held |= b | (driver_id()?as_p2(b):0);
+            if(i==pad_slot(driver_id())){
+                int shift=wtReadLever(g_pad[i]);
+                if(!(b&(CAB_P1_UP|CAB_P1_DOWN)))b|=shift>0?CAB_P1_UP:shift<0?CAB_P1_DOWN:0;
+                held |= b | (driver_id()?as_p2(b):0);
+            }
         }
         if (coin && !coin_was[i]) g_cab.coins[0]++;
         coin_was[i] = coin;
@@ -1346,6 +1370,7 @@ int host_window_open(const char *title)
     }
 
     wtFromLauncher();
+    if(wtActive&&wt.lever[0])atexit(wtCloseLever);
     if(split_id&&getenv("OR2_PROBE")&&getenv("OR2_VIRTUAL")){
       for(int i=0;i<2;i++){
         int n=getenv("OR2_RESCUE_TEST")?testPad(i):SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER,6,15,0);
@@ -2615,6 +2640,7 @@ static int hotd4_pause_loop(int w, int h)
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glDrawBuffer(GL_BACK);
     pause_texture_setup(menu.panel);
+    wtLeverArmed=0;
     stop_motors();testResult=0;
     int entryTAA=0;
     canRetry=inRace()&&(!pair||pair->racing[2-split_id]);canReturn=getenv("OR2_LAUNCHED")!=NULL;returnChoice=0;
