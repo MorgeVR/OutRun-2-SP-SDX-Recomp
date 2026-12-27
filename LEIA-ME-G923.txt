@@ -1,0 +1,61 @@
+OUTRUN 2 SP SDX    /    TESTE DE VOLANTE 02
+Logitech G923 • G920 • G29    /    Windows x64
+
+Comece em uma pasta nova. Mantenha sua instalação RC4 separada.
+Este pacote é experimental. Ainda precisamos de testes com volantes físicos.
+
+1. Instalação
+   Extraia o ZIP inteiro para uma pasta local com permissão de escrita.
+   Conecte um volante e os pedais. Ligue a fonte, aguarde a calibração
+   e confira a resposta no G HUB e em Win + R → joy.cpl.
+   Para o primeiro teste, desconecte os outros controles.
+
+   Abra Start.exe e escolha sua própria pasta or2g, disk0 ou Jennifer
+   da versão SDX 1.003 já extraída. Clique em Verify e em Build & install.
+   A instalação baixa as ferramentas e compila o jogo no seu PC.
+   Comece em 1080p e 60 Hz. Clique em Save & play.
+   O indicador XInput do instalador verifica apenas controles comuns.
+
+2. Calibração
+   No menu inicial, pressione W para abrir Wheel setup se a tela não
+   abrir sozinha. Se aparecer “No wheel detected”, pressione Enter para
+   buscar de novo. O resultado da busca fica em Local\Wheel-check.txt.
+
+   Pressione e solte os dois pedais uma vez. Pressione Enter em cada etapa
+   mantendo a posição até a tela mudar.
+   • Volante centralizado e pedais soltos.
+   • Volante virado até o limite desejado à esquerda.
+   • Volante virado até o limite desejado à direita.
+   • Volante centralizado e acelerador no máximo.
+   • Acelerador solto e freio pressionado até o máximo desejado.
+
+   Confira as barras. Cada pedal deve ir de 0% a 100% e voltar a 0%.
+   Se os pedais usarem o mesmo eixo, não dá para usar os dois ao mesmo tempo.
+   R reinicia a calibração. B configura botões e borboletas. Enter pula
+   uma atribuição e Esc encerra a seleção de botões.
+   Na prévia, deixe Force feedback em Off. Pressione Enter para salvar.
+
+3. Primeira corrida
+   Escolha Single Player. Teste a direção, o acelerador e o freio.
+   Se um pedal não responder, solte-o completamente antes de tentar de novo.
+   Esc pausa o jogo. Para testar Split Screen depois, use P na prévia
+   para escolher o jogador do volante quando houver um controle adicional.
+
+4. Force feedback opcional
+   Só teste depois de confirmar os eixos. Em Wheel setup, na prévia,
+   pressione F uma vez a partir de Off para selecionar 5% e salve com Enter.
+   O limite controla o sinal do jogo e não mede o torque do volante.
+   Mantenha o teclado ao alcance. F8 corta os efeitos do jogo até sair
+   do processo atual. Se a força estiver invertida ou irregular, interrompa
+   o teste. Volte à prévia, selecione Off com F e salve antes de jogar de novo.
+   As opções Physics, Original e Combined ficam em Drivers & feedback.
+   Original e Combined podem exigir que você reinicie o jogo.
+
+5. Como enviar o resultado
+   https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp/issues/5
+   Informe o modelo e a edição (Xbox/PC ou PlayStation/PC), a versão do
+   G HUB, se o volante foi detectado e como responderam os dois pedais.
+   Se falhar, cole o texto de Local\Wheel-check.txt e, se necessário,
+   apenas as linhas [wheel] de Local\runtime.log. Revise antes de postar.
+   Não envie arquivos do jogo, dados salvos, caminhos pessoais ou números
+   de série. Nenhum relatório é enviado automaticamente.

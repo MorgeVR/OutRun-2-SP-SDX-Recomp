@@ -356,6 +356,7 @@ static const unsigned CAB_OF[ACT_COUNT] = {
  * 8-way lever, A/B/X are buttons 1-3, Y is button 4, Start is start and Back
  * a coin. A gun game reads the same switches, so they do no harm there. */
 #include "or2_split.h"
+#include "../../../wheel_input.h"
 #include "or2_config.h"
 #include "or2_deluxe.h"
 #include "or2_scene.h"
@@ -463,12 +464,15 @@ unsigned or2_axis(unsigned ch){
  if(ch>=8)return 0;
  int seat=ch/4;ch%=4;
  if(ch==3)return 32768;
+ /* The start-up centres the wheels itself. Nothing turns them here. */
+ if(!ch&&or2_board_starting())return 32768;
  int active=driver_id();
  int dual=!split_id&&g_pad[0]&&g_pad[1]&&!current.shared;
  if(!dual && seat!=active)return ch?0:32768;
  SDL_GameController *pad=split_keyboard&&split_id==2?NULL:g_pad[pad_slot(seat)];
  int x=pad?SDL_GameControllerGetAxis(pad,current.stick?SDL_CONTROLLER_AXIS_RIGHTX:SDL_CONTROLLER_AXIS_LEFTX):0;
- int dz=current.dead*32767/100;int sign=x<0?-1:1;x=abs(x)<=dz?0:sign*(int)((abs(x)-dz)*32767.0/(32767-dz));if(x< -32768)x=-32768;
+ int wheel=wtPad(pad);if(wheel)x=wtSteering(pad);
+ int dz=wheel?0:current.dead*32767/100;int sign=x<0?-1:1;x=abs(x)<=dz?0:sign*(int)((abs(x)-dz)*32767.0/(32767-dz));if(x< -32768)x=-32768;
  if(ch==0){
    if(x&&current.sensitivity!=100){
      float a=fminf(1.f,fabsf((float)x)/32767.f);
@@ -503,7 +507,7 @@ static unsigned pad_bits(SDL_GameController *p, int *coin,unsigned blocked)
 {
     unsigned b = 0;
     if(!(blocked&(1u<<5)) && pedal(p,5)>16000)b|=CAB_P1_TRIGGER;
-    if(!(blocked&(1u<<3)) && !(inRace()&&current.pad[3]==SDL_CONTROLLER_BUTTON_START)
+    if(!(blocked&(1u<<3)) && !(inRace()&&(wtPad(p)||current.pad[3]==SDL_CONTROLLER_BUTTON_START))
        && pedal(p,3)>16000)b|=CAB_P1_START;
     if(!(blocked&(1u<<6)) && pedal(p,6)>16000)b|=CAB_P1_UP;
     if(!(blocked&(1u<<7)) && pedal(p,7)>16000)b|=CAB_P1_DOWN;
@@ -1109,7 +1113,12 @@ static void pump(void)
                 if(getenv("OR2_PROBE"))fprintf(stderr,"[pause] controller Start at frame %u\n",g_frame);
                 g_pause_requested=1;return;
             }
-            if(e.cbutton.button==current.pad[4]){g_pause_requested=1;return;}
+            {
+                SDL_GameController *source=SDL_GameControllerFromInstanceID(e.cbutton.which);
+                if(e.cbutton.button==(wtPad(source)?defaults.pad[4]:current.pad[4])){
+                    g_pause_requested=1;return;
+                }
+            }
             break;
         case SDL_AUDIODEVICEREMOVED:
             if(!e.adevice.iscapture)or2_sink_poll((int)e.adevice.which);
@@ -1336,6 +1345,7 @@ int host_window_open(const char *title)
         return 0;
     }
 
+    wtFromLauncher();
     if(split_id&&getenv("OR2_PROBE")&&getenv("OR2_VIRTUAL")){
       for(int i=0;i<2;i++){
         int n=getenv("OR2_RESCUE_TEST")?testPad(i):SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER,6,15,0);
@@ -1500,6 +1510,13 @@ int host_window_open(const char *title)
 #endif
             settings()->fullscreen, settings()->aa, settings()->af, settings()->raw_mouse
             );
+    /* A user mapping is loaded AFTER SDL_Init. SDL2 may have already
+       emitted only JOYDEVICEADDED for an unmapped wheel. Claim the mapped
+       wheel now. pad_event ignores any later duplicates by instance ID. */
+    if(wtActive)for(int ix=0;ix<SDL_NumJoysticks();ix++)if(wtIndex(ix)){
+        SDL_Event added;SDL_zero(added);added.type=SDL_CONTROLLERDEVICEADDED;
+        added.cdevice.which=ix;pad_event(&added);
+    }
     // Register exit output before worker shutdown, so LIFO teardown drains
     // all renderer records before writing the capture. No per-frame file I/O.
 #if defined(LINDBERGH_VULKAN_OFFSCREEN)
@@ -2784,7 +2801,7 @@ static int hotd4_pause_loop(int w, int h)
                 else{
                   if(current.refresh){checkOutput();flowInit();}
                   glProgramEnvParameter4fARB(GL_FRAGMENT_PROGRAM_ARB,31,or2_bloom,0,0,0);
-                  page=((page==VIDEO||page==ARCADE)&&pending())?RELOAD:HOME;row=0;
+                  page=((page==VIDEO||page==ARCADE)&&pending())||(page==FEEDBACK&&!split_id&&wheelPending())?RELOAD:HOME;row=0;
                 }
             }else if(select && row==or_count()-2){
                 if(page==DETAIL)memset(draft.detail,0,sizeof draft.detail);
@@ -2793,7 +2810,7 @@ static int hotd4_pause_loop(int w, int h)
                 if(page==VIDEO){draft.resolution=defaults.resolution;draft.bloom=draft.sun=10;selectAA(raceAA(&defaults));draft.af=4;draft.reflect=2;draft.display=defaults.display;draft.refresh=0;}
                 if(page==ARCADE){draft.freeplay=defaults.freeplay;draft.level=defaults.level;draft.bonus=0;draft.region=defaults.region;draft.autoskip=defaults.autoskip;}
                 if(page==MIXER){draft.music=draft.motor=draft.voices=draft.effects=draft.sensitivity=100;draft.ramp=defaults.ramp;}
-                if(page==FEEDBACK){draft.force=defaults.force;draft.vibration=defaults.vibration;memcpy(draft.haptic,defaults.haptic,sizeof draft.haptic);if(!pair)draft.shared=0;}
+                if(page==FEEDBACK){draft.force=defaults.force;draft.vibration=defaults.vibration;memcpy(draft.haptic,defaults.haptic,sizeof draft.haptic);draft.wheel=defaults.wheel;if(!pair)draft.shared=0;}
                 if(page==TUBE){draft.crt=0;draft.intensity=10;}
                 if(page==KEYS)memcpy(draft.keys,defaults.keys,sizeof draft.keys);
                 if(page==PAD){draft.dead=14;draft.stick=0;memcpy(draft.pad,defaults.pad,sizeof draft.pad);}
@@ -2829,15 +2846,17 @@ static int hotd4_pause_loop(int w, int h)
                     }
                 }else if(page==FEEDBACK){
                     if(!row&&!pair)draft.shared^=1;
-                    if(row==1)draft.force=(draft.force+11+d)%11;
-                    if(row==2)draft.vibration=(draft.vibration+11+d)%11;
-                    if(row>=3&&row<=7)draft.haptic[row-3]=(draft.haptic[row-3]+11+d)%11;
-                    if((row==8||row==9)&&select){
+                    if(row==1)draft.wheel=(draft.wheel+3+d)%3;
+                    if(row==2)draft.force=(draft.force+11+d)%11;
+                    if(row==3)draft.vibration=(draft.vibration+11+d)%11;
+                    if(row>=4&&row<=8)draft.haptic[row-4]=(draft.haptic[row-4]+11+d)%11;
+                    if((row==9||row==10)&&select){
                      stop_motors();
                      int slot=pad_slot(driver_id());
                      if(e.type==SDL_CONTROLLERBUTTONDOWN)for(int i=0;i<2;i++)
                        if(g_pad[i]&&SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(g_pad[i]))==e.cbutton.which)slot=i;
-                     if(row==9)testResult=!draft.haptic[4]?5:impulse(slot,.065f*draft.haptic[4],.065f*draft.haptic[4],320)?3:4;
+                     if(row==10)testResult=!draft.haptic[4]?5:impulse(slot,.065f*draft.haptic[4],.065f*draft.haptic[4],320)?3:4;
+                     else if(wheelReady(slot))testResult=wheelTest(slot,.04f*draft.vibration)?1:2;
                      else testResult=pulse(slot,.065f*draft.force,.065f*draft.vibration,320)?1:2;
                      fprintf(stderr,"[rumble] pad %d test %d\n",slot+1,testResult);
                     }
@@ -2931,7 +2950,7 @@ static void frame_gl(void *arg)
     sceneUpdate();radioTick();or2_sink_poll(0);
     if(getenv("OR2_PROBE")&&g_frame%300==0)fprintf(stderr,"[arcade-test] frame %u mode %u region %u credit %u timer %u score %u speed %u\n",g_frame,rd32(GVA(0x8303cf4)),rd32(GVA(0x826a9fc)),rd8(GVA(0x89498df)),rd32(GVA(0x830b748)),scorePeak,book.peak);
     if(course_loading())coastPrepare();
-    if(lostPads()||g_pause_requested)stop_motors();else drive_effects();
+    if(lostPads()||g_pause_requested)stop_motors();else{drive_effects();wheel_effects();}
     flowInterpose();
     if(bootDisplay==1||or2_target||activeRes>=6||current.aa||(current.crt&&current.intensity)||or2_w!=or2_display_w||or2_h!=or2_display_h)drawOutput(0);
     if(getenv("OR2_PROBE")&&g_frame%90==0&&rd32(GVA(0x8303cf4))==13)

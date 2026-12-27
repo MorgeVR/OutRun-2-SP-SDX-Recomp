@@ -2,6 +2,18 @@
 
 An unofficial Windows x64 port for the SDX 1.003 revision. This kit ships no game executable, generated game code, graphics, audio, saves or other original game files. You supply an extracted copy of the supported game. The installer reads that copy, validates 2,063 files and creates a separate local installation.
 
+## Logitech Wheel Test 02
+
+**Português do Brasil** · [Guia de instalação e calibração](LEIA-ME-G923.txt)
+
+Extract into a new folder. Keep your regular RC4 installation separate. This experimental build supports one Logitech wheel at a time. Please report your findings in [issue #5](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp/issues/5).
+
+Launch with **Start.exe**. Connect one G29, G920 or G923 before opening the menu. **Wheel setup** (W) detects steering and pedals, including inverted or combined axes. Capture each position with Enter. Press B to bind buttons and paddles, P to choose the split-screen seat with a second gamepad, then Enter to save. With a keyboard as Player 2 the wheel is always Player 1. The setup guide's XInput indicator is for gamepads.
+
+Wheel forces default to **off**. In the calibration preview press F to cycle the software limit (off, 5%, 10%, 20%). This is a limit on game requests, not a physical torque measurement. F8 cuts the game's effects for this game process. Start with steering only. Recalibrate with R if the axes look wrong. Hardware testing is pending. Press Enter to rescan if the wheel is missing. Each Wheel setup scan writes a short local report to `Local\Wheel-check.txt`. It records the SDL version, device count, vendor and product IDs, model matches, gamepad detection and selected input counts. It contains no serial numbers or device paths. No report is uploaded automatically.
+
+This test is based on antonioneves69's PRs #2 and #3 at 88adf65. The new calibration, seat handling and output safeguards are local changes. Preserve all license notices. Keep the configured Local directory private.
+
 ## 0.8.0-rc4
 
 * Select **TAA Light**, **TAA Balanced** or **TAA Strong** under **Anti-aliasing** in the pause menu. This release also adjusts bright coastal surfaces and the way distant shadows appear.
@@ -9,13 +21,9 @@ An unofficial Windows x64 port for the SDX 1.003 revision. This kit ships no gam
 * The 120 Hz presentation path now prepares shaders during loading and reduces work at the starting line. Horizontal and vertical Split Screen share CRT processing for each pair of frames on supported hardware. The 4K shadow filter retains its sample pattern.
 * For 4K Split Screen, choose **2160p** and **120 Hz** on a suitable display. The two views share one 3840 x 2160 output. Interpolation adds a display frame between simulation steps. Performance depends on your hardware, driver and display mode.
 
-**Updating RC3**
-
-Close the game and back up your installation. Extract the new kit over the old one, keeping the existing `Local` folder. Run `Setup.cmd`, leave the dump field empty and choose **Upgrade** to rebuild the runtime. Replacing the guide alone does not update the game. Your selected graphics profile may need a custom AA setting to enable TAA Strong.
-
 ## First drive
 
-1. Extract the **Portable-win64** ZIP to a writable local folder such as `D:\Arcade\SDX`. Use a short path (90 characters or fewer) with ASCII characters. Spaces work. Avoid percent and exclamation marks. Keep the installation outside your game dump.
+1. Extract the **Portable-win64** ZIP to a writable local folder such as `D:\Arcade\SDX`. Long local paths, spaces and Unicode folder names work. Keep Start.exe, SetupHost.exe and SetupHost.exe.config together. If Windows refuses to start the EXE from a deep folder, copy just Start.exe to your desktop, open the copy and select your installed SDX folder. Keep the installation outside your game dump.
 2. Run **Start.exe**. Select your extracted `or2g`, `disk0` or `Jennifer` folder. Choose **Verify**. The expected file is `disk0\Jennifer\Jennifer_VGA`, SHA-256 `08f8c25f1cfa76f5b413d57eff5a2cb38e875f459ef2d99a6d3ed9a1628f3725`. Disc images, archives and other revisions are unsupported. Restore any named missing or modified file from the same revision.
 3. Pick your display, graphics profile, internal resolution and 60 or 120 Hz. Move a stick, press a trigger or use the arrow keys to check input. The guide tests up to two XInput controllers. The game uses SDL2.
 4. Choose **Build & install**. Allow several minutes. The kit downloads about 117 MB of pinned MSYS2 packages, verifies every archive and compiles locally. No admin rights or preinstalled compiler, CMake, Git or Python needed. Your dump stays on your computer. Temporary tools and generated files are removed after the build.
@@ -32,6 +40,23 @@ The setup guide checks the driver after installing from the guide, before openin
 The renderer chooses capabilities automatically. Drivers with complete NVIDIA vertex program support retain the original path. On other drivers, including compatible AMD and Intel drivers, the runtime translates the local vertex programs in memory to ARB vertex programs, adapts fragment program syntax and uses core OpenGL occlusion queries. This requires ARB vertex programs and at least 215 environment parameter slots. No shader files from the game are included. A driver version alone cannot establish compatibility.
 
 The alternate path has been exercised on Mesa llvmpipe and on NVIDIA hardware. Physical AMD and Intel cards still need testing. For a graphics report include the GPU, driver version and the lines beginning with `[graphics]` from Local/setup.log. Remove private paths before sharing.
+
+## Steering wheels
+
+A force feedback wheel gets forces worked out from the car: centring that grows with speed, counter-steer in a drift, kerbs and grass, engine shake, gear changes and impacts. Set them under **Drivers & feedback** in the pause menu. **Steering force** sets the centring, damping and counter-steer. **Vibration master** sets the road, engine, gear change and impact effects. **Drift**, **Road surface**, **Gear shift** and **Collision** adjust them one by one. Set **Steering force** and **Vibration master** to 0% to turn wheel forces off. Test it with **Test vibration**.
+
+**Wheel feedback** on the same page selects the source of the forces:
+
+* **Physics** is the description above, with a notch in the menus for each choice. This is the default.
+* **Original** plays what the game sends to the wheel boards of its SDX cabinet: a spring and damper that follow the speed, and its own kerbs, knocks and hits. **Steering force**, **Vibration master**, **Road surface** and **Collision** scale it. **Drift** and **Gear shift** do not apply.
+* **Combined** is Physics with the game's kerbs and knocks on top.
+
+Original and Combined need a restart the first time, because the game starts its wheel boards while it boots. If that start-up fails, the game goes on with Physics. The lines beginning with `[board]` and `[wheel]` in Local/runtime.log say what happened.
+
+* Wheel setup creates a local SDL mapping after calibration. Start with the wheel centred and both pedals released. Capture each position with Enter and confirm the preview before saving. For the first test use Single Player with other controllers disconnected.
+* The wheel must offer DirectInput constant force and spring effects. Other controllers keep normal vibration.
+
+Single Player and Split Screen have been exercised with virtual devices. Physical wheel testing is pending. Start with low strengths and keep your hands clear of the spokes.
 
 ## Your local copy
 

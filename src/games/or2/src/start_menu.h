@@ -1,5 +1,6 @@
 /* OutRun 2 SP launch screen. Render in 1280x720 logical coordinates at 3x. */
 #include <math.h>
+#include "../../../wheel_input.h"
 #define NAVY RGB(13,16,45)
 #define ICE RGB(128,235,248)
 #define GOLD RGB(255,209,71)
@@ -69,11 +70,11 @@ static wchar_t entry[LETTERS+1];
 static int fresh;
 static const wchar_t alphabet[]=L"ABCDEFGHIJKLMNOPQRSTUVWXYZÅÄÖ0123456789 ";
 static int rows(void){
- const int count[]={4,5,5,42,2};
+ const int count[]={5,5,5,42,2};
  return count[sub];
 }
-static int ry(int n){return sub==STANDINGS?484+n*74:204+n*(sub?76:88);}
-static int rh(void){return sub==START?72:62;}
+static int ry(int n){return sub==STANDINGS?484+n*74:204+n*76;}
+static int rh(void){return 62;}
 static int rw(int n){return sub==STANDINGS?623:sub==PROFILES?551:665-(ry(n)-204)*2/3;}
 static int hit(int x,int y){
  if(sub==EDIT_NAME){
@@ -208,7 +209,7 @@ static void draw(HDC d){
      fit(d,82,151,24,555,ICE,s);
    }
  }
- const wchar_t *mainNames[]={L"Single Player",L"Split Screen",L"Driver Profiles",L"Exit"};
+ const wchar_t *mainNames[]={L"Single Player",L"Split Screen",L"Driver Profiles",L"Wheel setup",L"Exit"};
  const wchar_t *vsNames[]={L"Layout",L"Player 2",L"Single Race",L"Versus Cup",L"Back"};
  const wchar_t *profileNames[]={L"Player 1",L"Player 2",L"Rename driver",L"Road Records",L"Back"};
  const wchar_t *endNames[]={cup.done?L"Rematch":cup.winner<0?L"Replay round":L"Next race",L"Start menu"};
@@ -221,9 +222,9 @@ static void draw(HDC d){
       int x=70-11*j;POINT z[]={{x,y},{x-7,y},{x-41,y+h},{x-34,y+h}};
       polyInk(d,z,4,j==0?PINK:j==1?RGB(255,153,43):ICE);
     }
-    label(d,96,y+10,sub?30:37,1,on?NAVY:WHITE,name);
+    label(d,96,y+10,sub?30:32,1,on?NAVY:WHITE,name);
     const wchar_t *value=NULL;
-    if(sub==SPLIT)value=i==0?(vertical?L"Vertical":L"Horizontal"):i==1?(keyboard?L"Keyboard":L"Gamepad"):i==3?(bestFive?L"Best of 5":L"Best of 3"):NULL;
+    if(sub==SPLIT)value=i==0?(vertical?L"Vertical":L"Horizontal"):i==1?(keyboard?L"Keyboard":wtActive&&wt.seat?L"Wheel":L"Gamepad"):i==3?(bestFive?L"Best of 5":L"Best of 3"):NULL;
     if(sub==PROFILES&&i<2)value=seat(i)->name;
     if(value){
       swprintf(s,128,L"<  %ls  >",value);
@@ -249,7 +250,7 @@ static void draw(HDC d){
       swprintf(s,128,L"%u km/h",oldPeak);label(d,675,435,28,1,ICE,s);
     }else label(d,675,281,24,1,WHITE,L"No records yet");
  }
- const wchar_t *hint=sub==START?(row==2?L"Choose drivers and view records":row==3?L"Return to desktop":row?L"Two players   /   One screen":L"Classic arcade modes"):
+ const wchar_t *hint=sub==START?(row==2?L"Choose drivers and view records":row==3?L"Calibrate your Logitech wheel":row==4?L"Return to desktop":row?L"Two players   /   One screen":L"Classic arcade modes"):
    sub==SPLIT?(row==3?L"← →   Best of 3 or 5     /     A   Start cup":row==2?L"One race with a rematch option":L"Choose the layout and controls"):
    sub==EDIT_NAME?L"Type a name or choose letters.  _   Space":
    sub==PROFILES?(row==3?L"Shared records are kept separately":L"← →   Select driver     /     A   Rename"):L"";
@@ -258,7 +259,8 @@ static void draw(HDC d){
  if(*hint)label(d,78,sub==STANDINGS?625:610,19,0,bad||readOnly||saveFailed?GOLD:ICE,hint);
  label(d,76,678,19,0,WHITE,sub==EDIT_NAME?L"Enter   Save      A   Select      X   Delete      Esc / B   Cancel":
    sub==STANDINGS?L"↑ ↓   Choose           Enter / A   Select           Esc / B   Start menu":sub?L"← →   Change           Enter / A   Select           Esc / B   Back":L"↑ ↓   Choose           Enter / A   Select           Esc / B   Exit");
- swprintf(s,128,L"%d  GAMEPAD%ls CONNECTED",pads,pads==1?L"":L"S");
+ if(wtActive)swprintf(s,128,L"WHEEL    /    P%d    /    FFB %d%%",sub==SPLIT&&!keyboard?wt.seat+1:1,wt.gain);
+ else swprintf(s,128,L"W    /    WHEEL SETUP");
  label(d,955,678,18,0,ICE,s);
 }
 static SDL_GameController *device[8];
@@ -307,7 +309,8 @@ static int choose(int key){
  if(sub==START){
    if(dir)return -1;
    if(row==0){again=0;newCup(0);return 1;}
-   if(row==3)return 0;
+   if(row==3)return 3;
+   if(row==4)return 0;
    sub=row==1?SPLIT:PROFILES;row=focus=0;
  }else if(sub==PROFILES){
    if(row<2&&dir){
@@ -338,6 +341,7 @@ static int choose(int key){
  }
  return -1;
 }
+#include "wheel_setup.h"
 static int menu(void){
  sub=cup.show?STANDINGS:START;row=bad=pads=0;
  SDL_SetMainReady();SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS,"permonitorv2");
@@ -358,6 +362,14 @@ static int menu(void){
  void *pixels=NULL;HBITMAP bmp=CreateDIBSection(d,&bi,DIB_RGB_COLORS,&pixels,NULL,0);
  if(!pixels||!tex)return -2;
  HBITMAP old=SelectObject(d,bmp);SetMapMode(d,MM_ANISOTROPIC);SetWindowExtEx(d,1,1,NULL);SetViewportExtEx(d,3,3,NULL);SetBkMode(d,TRANSPARENT);
+ wtActive=0;SetEnvironmentVariableA("OR2_LOGITECH",NULL);
+ int wheelIndex=wtFind(),autoSetup=0;
+ if(wheelIndex>=0&&!probe){
+   char guid[33];WTProfile cfg;wtDeviceGuid(wheelIndex,guid);
+   if(wtLoad(guid,&cfg))wtInstall(guid,&cfg);
+   if(!wtActive)autoSetup=1;
+ }
+ if(autoSetup&&wtSetup(d,renderer,tex,pixels)<0)SDL_PushEvent(&(SDL_Event){.type=SDL_QUIT});
  scan();Uint32 opened=SDL_GetTicks();int action=-1,dirty=1,latch[2]={0};
  static const char *script;
  static int first=1;
@@ -388,6 +400,7 @@ static int menu(void){
    }else if(e.type==SDL_KEYDOWN&&!e.key.repeat){
      SDL_Keycode b=e.key.keysym.sym;
      k=b==SDLK_DOWN?'D':b==SDLK_UP?'U':b==SDLK_LEFT?'L':b==SDLK_RIGHT?'R':b==SDLK_RETURN||b==SDLK_KP_ENTER||b==SDLK_SPACE?'E':b==SDLK_ESCAPE?'Q':0;
+     if(b==SDLK_w&&sub==START){row=3;k='E';}
      if(sub==EDIT_NAME){
        if(b==SDLK_BACKSPACE)k='X';
        if(b==SDLK_SPACE)k=0;
@@ -408,6 +421,16 @@ static int menu(void){
      if(click&&e.button.button==SDL_BUTTON_RIGHT)k='Q';
    }
    if(k){action=choose(k);dirty=1;}
+   if(action==3){
+     int r=wtSetup(d,renderer,tex,pixels);
+     action=r<0?0:-1;dirty=1;if(r==1)row=0;
+     opened=SDL_GetTicks();scan();
+   }
+ }
+ if(action>0&&wtActive){
+   int ok=0;
+   for(int i=0;i<pads;i++)if(wtPad(device[i]))ok++;
+   if(ok==1)SetEnvironmentVariableA("OR2_LOGITECH",wtGuid);
  }
  for(int i=0;i<pads;i++)SDL_GameControllerClose(device[i]);
  pads=0;
