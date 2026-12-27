@@ -11,6 +11,12 @@ KOM IGÅNG
 • Håll Shift vid start för att välja skärm och grafik. Testversionen
   börjar i 1080p och 60 Hz. Guidens XInput-rutor gäller handkontroller.
 
+RATTPROFILER
+Välj 1, 2 eller 3 i Wheel setup. En ny profil kopierar den färdiga
+kalibreringen med rattkrafterna avstängda. Enter i förhandsvisningen
+sparar bara vald profil. Esc avbryter. R startar om kalibreringen.
+Senast sparade profil väljs automatiskt för samma ratt.
+
 KALIBRERING I STARTMENYN
 1. Välj Wheel setup eller tryck W. Guiden öppnas automatiskt första
    gången en stödd ratt hittas. Esc går tillbaka utan att spara.

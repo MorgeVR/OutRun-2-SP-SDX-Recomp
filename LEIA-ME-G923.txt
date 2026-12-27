@@ -16,6 +16,11 @@ Este pacote é experimental. Ainda precisamos de testes com volantes físicos.
    Comece em 1080p e 60 Hz. Clique em Save & play.
    O indicador XInput do instalador verifica apenas controles comuns.
 
+Perfis por volante
+   Pressione 1, 2 ou 3 em Wheel setup. Na prévia, um perfil vazio copia
+   os ajustes atuais com as forças desligadas. Enter salva só o perfil
+   selecionado e o torna padrão para esse volante. Esc cancela.
+
 2. Calibração
    No menu inicial, pressione W para abrir Wheel setup se a tela não
    abrir sozinha. Se aparecer “No wheel detected”, pressione Enter para

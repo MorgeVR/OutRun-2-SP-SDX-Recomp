@@ -2,7 +2,7 @@
    through the whole workflow even before a controller mapping exists. */
 typedef struct {
  WTProfile p;int stage,n,origin[WT_AXES],raw[WT_AXES];
- int button,leverStep,leverFirst,leverConnected;
+ int button,leverStep,leverFirst,leverConnected,slot,saved;
  const wchar_t *notice;
 } WTDraft;
 /* A short, local scan report for issue #5. Do not log device names,
@@ -35,6 +35,27 @@ static void wtStart(WTDraft *d,int n){
  memset(d,0,sizeof *d);
  d->n=n<WT_AXES?n:WT_AXES;d->button=-1;
  for(int k=0;k<WT_KEYS;k++)d->p.keys[k]=-1;
+}
+static void wtDrafts(WTDraft drafts[WT_SLOTS],WTDraft *d,const char *g,int n){
+ WTBank b;wtReadBank(g,&b);
+ for(int i=0;i<WT_SLOTS;i++){
+   WTDraft *v=&drafts[i];wtStart(v,n);
+   v->slot=i;v->saved=b.mask;
+   if((b.mask&(1<<i))&&wtValid(&b.slot[i],v->n)){v->p=b.slot[i];v->stage=5;}
+ }
+ *d=drafts[b.selected];
+}
+static void wtSwitch(WTDraft drafts[WT_SLOTS],WTDraft *d,int i){
+ if((unsigned)i>=WT_SLOTS||i==d->slot||d->button>=0||d->leverStep)return;
+ drafts[d->slot]=*d;
+ WTDraft *next=&drafts[i];
+ if(!next->stage&&!(next->saved&(1<<i))&&d->stage==5){
+   next->p=d->p;next->p.gain=0;next->stage=5;
+   next->notice=L"Copied settings. Forces off. Enter saves.";
+ }
+ memcpy(next->raw,d->raw,sizeof next->raw);
+ next->leverConnected=d->leverConnected;
+ *d=*next;
 }
 static int wtLargest(WTDraft *d,int avoid){
  int largest=3999,index=-1;
@@ -105,6 +126,15 @@ static void wtDraw(HDC dc,WTDraft *d,const wchar_t *deviceName){
    label(dc,78,677,21,0,ICE,L"Enter   Rescan                  Esc   Back");return;
  }
  fit(dc,78,147,24,513,ICE,deviceName);
+ pause_fill(dc,631,29,548,166,NAVY);
+ label(dc,646,40,18,0,ICE,L"WHEEL PROFILES     /     PRESS  1   2   3");
+ for(int i=0;i<WT_SLOTS;i++){
+   int x=647+i*177,active=i==d->slot;
+   pause_fill(dc,x,85,162,63,active?GOLD:SLATE);
+   swprintf(s,128,L"%d    %ls",i+1,(d->saved&(1<<i))?L"Saved":L"New");
+   label(dc,x+17,99,23,1,active?NAVY:WHITE,s);
+ }
+ label(dc,648,156,17,0,WHITE,L"Enter saves the selected profile only.");
  panel(dc,58,216,558,395,ICE);
  panel(dc,650,216,515,395,GOLD);
  const WTProfile *p=&d->p;int stage=d->stage;
@@ -175,7 +205,7 @@ static void wtBindLever(WTDraft *d,int button){
  }
 }
 static int wtSetup(HDC dc,SDL_Renderer *renderer,SDL_Texture *tex,void *pixels){
- WTDraft d;wtStart(&d,0);
+ WTDraft drafts[WT_SLOTS]={0},d;wtStart(&d,0);
  SDL_Joystick *js=NULL,*lever=wtOpenLever();char guid[33];wchar_t name[128]={0};
  int scanAgain=1,done=0,rc=0;
  while(!done){
@@ -185,8 +215,7 @@ static int wtSetup(HDC dc,SDL_Renderer *renderer,SDL_Texture *tex,void *pixels){
        wtDeviceGuid(i,guid);wtStart(&d,SDL_JoystickNumAxes(js));
        const char *nm=SDL_JoystickName(js);
        if(!nm||!MultiByteToWideChar(CP_UTF8,0,nm,-1,name,128))swprintf(name,128,wtModel(i)==300?L"Thrustmaster T%dRS":L"Logitech G%d",wtModel(i));
-       if(wtLoad(guid,&d.p)&&wtValid(&d.p,d.n))d.stage=5;
-       else wtStart(&d,d.n);
+       wtDrafts(drafts,&d,guid,d.n);
      }
      wtReport(i,js);
    }
@@ -220,7 +249,12 @@ static int wtSetup(HDC dc,SDL_Renderer *renderer,SDL_Texture *tex,void *pixels){
        d.leverStep=0;d.p.lever[0]=d.p.lever[1]=0;d.notice=L"Shifter cleared. Press Enter to save.";continue;
      }
      if(d.leverStep)continue;
-     if(key==SDLK_r){wtStart(&d,d.n);continue;}
+     if(key>=SDLK_1&&key<=SDLK_3){wtSwitch(drafts,&d,key-SDLK_1);continue;}
+     if(key>=SDLK_KP_1&&key<=SDLK_KP_3){wtSwitch(drafts,&d,key-SDLK_KP_1);continue;}
+     if(key==SDLK_r){
+       int slot=d.slot,saved=d.saved;wtStart(&d,d.n);
+       d.slot=slot;d.saved=saved;continue;
+     }
      if(d.button>=0){if(accept)wtBind(&d,-1);continue;}
      if(d.stage<5){if(accept)wtCapture(&d);continue;}
      if(key==SDLK_s){
@@ -233,7 +267,7 @@ static int wtSetup(HDC dc,SDL_Renderer *renderer,SDL_Texture *tex,void *pixels){
      if(key==SDLK_p)d.p.seat^=1;
      if(key==SDLK_f)d.p.gain=d.p.gain==0?5:d.p.gain==5?10:d.p.gain==10?20:0;
      if(accept){
-       if(!wtValid(&d.p,d.n)||!wtSave(guid,&d.p)||!wtInstall(guid,&d.p)){
+       if(!wtValid(&d.p,d.n)||!wtSaveAt(guid,&d.p,d.slot)||!wtInstall(guid,&d.p)){
          d.notice=L"Could not save. Check the Local folder.";continue;
        }
        done=rc=1;

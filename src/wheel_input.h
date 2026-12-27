@@ -73,29 +73,54 @@ static int wtPath(char *path,const char *g){
 #endif
  return m>0&&m<MAX_PATH-24;
 }
-static int wtLoad(const char *g,WTProfile *p){
- char path[MAX_PATH];if(!wtPath(path,g))return 0;
- FILE *f=fopen(path,"r");if(!f)return 0;
- WTProfile t={0};
- char format[32];
- int version=fscanf(f,"%31s",format)==1?(!strcmp(format,"SDX-Wheel-2")?2:!strcmp(format,"SDX-Logitech-1")?1:0):0;
- int ok=version&&fscanf(f,"%d %d %d %d\n%d %d %d %d %d %d\n%d %d",
-    &t.steer,&t.mid,&t.left,&t.right,&t.gas,&t.idle,&t.full,&t.brake,&t.free,&t.down,&t.seat,&t.gain)==12;
- for(int k=0;k<WT_KEYS;k++)if(fscanf(f,"%d",&t.keys[k])!=1)ok=0;
- if(version==2&&fscanf(f,"%d %d",&t.lever[0],&t.lever[1])!=2)ok=0;
- fclose(f);
- if(!ok||!wtValid(&t,WT_AXES))return 0;
- *p=t;return 1;
+enum { WT_SLOTS=3 };
+typedef struct { int selected,mask;WTProfile slot[WT_SLOTS]; } WTBank;
+static int wtReadSlot(FILE *f,WTProfile *t,int hasLever){
+ if(fscanf(f,"%d %d %d %d %d %d %d %d %d %d %d %d",
+    &t->steer,&t->mid,&t->left,&t->right,&t->gas,&t->idle,&t->full,&t->brake,&t->free,&t->down,&t->seat,&t->gain)!=12)return 0;
+ for(int k=0;k<WT_KEYS;k++)if(fscanf(f,"%d",&t->keys[k])!=1)return 0;
+ if(hasLever&&fscanf(f,"%d %d",&t->lever[0],&t->lever[1])!=2)return 0;
+ return wtValid(t,WT_AXES);
 }
-static int wtSave(const char *g,const WTProfile *p){
+/* Import the original calibration as slot 1. Never silently activate a
+   different profile (and potentially its forces) if a file is incomplete. */
+static int wtReadBank(const char *g,WTBank *bank){
+ char path[MAX_PATH],format[32]={0};
+ *bank=(WTBank){0};
+ if(!wtPath(path,g))return 0;
+ FILE *f=fopen(path,"r");if(!f)return 0;
+ WTBank b={0};int ok=fscanf(f,"%31s",format)==1;
+ int legacy=!strcmp(format,"SDX-Logitech-1");
+ if(legacy||!strcmp(format,"SDX-Wheel-2"))b.mask=1;
+ else ok=ok&&!strcmp(format,"SDX-Wheel-3")&&fscanf(f,"%d %d",&b.selected,&b.mask)==2&&
+    (unsigned)b.selected<WT_SLOTS&&(unsigned)b.mask<(1u<<WT_SLOTS)&&(b.mask&(1<<b.selected));
+ for(int i=0;ok&&i<WT_SLOTS;i++)if(b.mask&(1<<i))ok=wtReadSlot(f,&b.slot[i],!legacy);
+ fclose(f);
+ if(!ok)return 0;
+ *bank=b;return 1;
+}
+static int wtLoad(const char *g,WTProfile *p){
+ WTBank b;if(!wtReadBank(g,&b))return 0;
+ *p=b.slot[b.selected];return 1;
+}
+/* Commit only the visible draft. The three slots and active slot move
+   together, so cancelling a change or losing a write leaves the old file. */
+static int wtSaveAt(const char *g,const WTProfile *p,int selected){
  char path[MAX_PATH],tmp[MAX_PATH];
- if(!wtValid(p,WT_AXES)||!wtPath(path,g))return 0;
+ if((unsigned)selected>=WT_SLOTS||!wtValid(p,WT_AXES)||!wtPath(path,g))return 0;
+ WTBank b;
+ if(!wtReadBank(g,&b)&&GetFileAttributesA(path)!=INVALID_FILE_ATTRIBUTES)return 0;
+ b.selected=selected;b.mask|=1<<selected;b.slot[selected]=*p;
  snprintf(tmp,sizeof tmp,"%s.%lu.tmp",path,GetCurrentProcessId());
  FILE *f=fopen(tmp,"w");if(!f)return 0;
- fprintf(f,"SDX-Wheel-2\n%d %d %d %d\n%d %d %d %d %d %d\n%d %d\n",p->steer,p->mid,p->left,p->right,
-   p->gas,p->idle,p->full,p->brake,p->free,p->down,p->seat,p->gain);
- for(int k=0;k<WT_KEYS;k++)fprintf(f,"%d%c",p->keys[k],k==WT_KEYS-1?'\n':' ');
- fprintf(f,"%d %d\n",p->lever[0],p->lever[1]);
+ fprintf(f,"SDX-Wheel-3 %d %d\n",b.selected,b.mask);
+ for(int i=0;i<WT_SLOTS;i++)if(b.mask&(1<<i)){
+   const WTProfile *v=&b.slot[i];
+   fprintf(f,"%d %d %d %d\n%d %d %d %d %d %d\n%d %d\n",v->steer,v->mid,v->left,v->right,
+     v->gas,v->idle,v->full,v->brake,v->free,v->down,v->seat,v->gain);
+   for(int k=0;k<WT_KEYS;k++)fprintf(f,"%d%c",v->keys[k],k==WT_KEYS-1?'\n':' ');
+   fprintf(f,"%d %d\n",v->lever[0],v->lever[1]);
+ }
  int ok=!ferror(f);if(fclose(f))ok=0;
  if(ok&&MoveFileExA(tmp,path,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))return 1;
  DeleteFileA(tmp);return 0;
