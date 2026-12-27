@@ -33,7 +33,9 @@ typedef struct {
  SDL_Haptic *dev;
  int id[W_COUNT],on[W_COUNT],pending;
  Uint32 asked[W_COUNT];
- int logged[W_COUNT],status,playing;
+ int logged[W_COUNT],status,playing,idleReported[W_COUNT];
+ Uint32 checked[W_COUNT],reportAt;
+ float peak[W_COUNT];
  SDL_HapticEffect sent[W_COUNT];
 } Wheel;
 static Wheel wheels[2];
@@ -66,6 +68,15 @@ static void wheelClose(int slot){
  SDL_UnlockJoysticks();
 }
 static int wheelThreadStart(void);
+/* SDL2's DirectInput steering selector forces one axis and a zero
+   direction vector. For these single-axis G HUB devices the Cartesian
+   selector still uses exactly one axis and can specify a unit vector.
+   Never select Cartesian on multi-axis devices (it would include pedals). */
+static int wheelUseX(int vid,int pid,int axes){
+ if(axes!=1||vid!=0x046d)return 0;
+ int model=wtIdentify(vid,pid,NULL);
+ return model==920||model==923;
+}
 static void wheelOpen(int slot){
  static const Uint16 kinds[W_COUNT]={SDL_HAPTIC_CONSTANT,SDL_HAPTIC_SPRING,SDL_HAPTIC_DAMPER,SDL_HAPTIC_SINE};
  SDL_Joystick *joy=SDL_GameControllerGetJoystick(g_pad[slot]);
@@ -95,23 +106,33 @@ static void wheelOpen(int slot){
  Wheel *w=&wheels[slot];
  SDL_LockJoysticks();
  w->status=!!(can&SDL_HAPTIC_STATUS);
- fprintf(stderr,"[wheel] driver autocentre: %s\n",!(can&SDL_HAPTIC_AUTOCENTER)?"unknown":
-   SDL_HapticSetAutocenter(dev,0)<0?"off request failed":"off request accepted");
+ int useX=wheelUseX(SDL_JoystickGetVendor(joy),SDL_JoystickGetProduct(joy),axes);
+ fprintf(stderr,"[wheel] direction %s, status queries %s\n",useX?"single X":"steering",w->status?"yes":"no");
  for(int i=0;i<W_COUNT;i++){
   SDL_HapticEffect *e=&w->sent[i];SDL_zerop(e);
   w->id[i]=-1;
   if(!(can&kinds[i]))continue;
   e->type=kinds[i];
   /* type, direction and length share their place in all four layouts. */
-  e->constant.direction.type=SDL_HAPTIC_STEERING_AXIS;
+  e->constant.direction.type=useX?SDL_HAPTIC_CARTESIAN:SDL_HAPTIC_STEERING_AXIS;
+  e->constant.direction.dir[0]=useX?1:0;
   e->constant.length=150;
   if(i==W_SINE)e->periodic.period=40;
   w->id[i]=SDL_HapticNewEffect(dev,e);
+  if(w->id[i]<0&&useX){
+   fprintf(stderr,"[wheel] X effect %d rejected, trying steering selector\n",i);
+   e->constant.direction.type=SDL_HAPTIC_STEERING_AXIS;
+   e->constant.direction.dir[0]=0;
+   w->id[i]=SDL_HapticNewEffect(dev,e);
+  }
   if(w->id[i]<0)fprintf(stderr,"[wheel] effect %d: %s\n",i,SDL_GetError());
  }
  if(w->id[W_CONSTANT]<0||w->id[W_SPRING]<0||!wheelThreadStart()){
   SDL_HapticClose(dev);memset(w,0,sizeof *w);
  }else{
+  /* Leave driver centring alone when required effects or the worker failed. */
+  fprintf(stderr,"[wheel] driver autocentre: %s\n",!(can&SDL_HAPTIC_AUTOCENTER)?"unknown":
+    SDL_HapticSetAutocenter(dev,0)<0?"off request failed":"off request accepted");
   w->dev=dev;
   fprintf(stderr,"[wheel] player %d force feedback, effects %d %d %d %d\n",slot+1,w->id[0],w->id[1],w->id[2],w->id[3]);
  }
@@ -147,7 +168,7 @@ static int wheelStatus(Wheel *w,int i){
  return w->status?SDL_HapticGetEffectStatus(w->dev,w->id[i]):-1;
 }
 static void wheelSet(Wheel *w,int i,const SDL_HapticEffect *e,int wanted){
- if(w->id[i]<0||w->pending||SDL_AtomicGet(&wheelCut))return;
+ if(w->id[i]<0||w->pending||SDL_AtomicGet(&wheelCut)||!SDL_AtomicGet(&wheelLive))return;
  if(!wanted){
   if(w->on[i]){
    if(SDL_HapticStopEffect(w->dev,w->id[i])<0)wtHalt(w);
@@ -157,9 +178,27 @@ static void wheelSet(Wheel *w,int i,const SDL_HapticEffect *e,int wanted){
  }
  Uint32 now=SDL_GetTicks();
  int refresh=!w->on[i]||now-w->asked[i]>=65;
- if(!refresh&&!memcmp(e,&w->sent[i],sizeof *e))return;
- if(SDL_HapticUpdateEffect(w->dev,w->id[i],(SDL_HapticEffect*)e)<0||
-    (refresh&&SDL_HapticRunEffect(w->dev,w->id[i],1)<0)){
+ int changed=memcmp(e,&w->sent[i],sizeof *e)!=0;
+ /* Some drivers accept changes yet stop a playing effect. Check the
+    live state at most every 25 ms. Keep the 150 ms expiry, even without
+    status support. No rearming while paused, after F8 or without focus. */
+ int check=w->status&&!refresh&&now-w->checked[i]>=25;
+ if(!refresh&&!changed&&!check)return;
+ int failed=changed&&SDL_HapticUpdateEffect(w->dev,w->id[i],(SDL_HapticEffect*)e)<0;
+ if(!failed&&check){
+   w->checked[i]=now;
+   int state=wheelStatus(w,i);
+   if(state>0)w->playing=1;
+   if(!state){
+    if(!w->idleReported[i])fprintf(stderr,"[wheel] effect %d idle during active request, refreshing\n",i);
+    w->idleReported[i]=1;refresh=1;
+   }
+ }
+ if(!failed&&refresh){
+  if(!SDL_AtomicGet(&wheelLive)||!wtPower()){wtHalt(w);return;}
+  failed=SDL_HapticRunEffect(w->dev,w->id[i],1)<0;
+ }
+ if(failed){
    fprintf(stderr,"[wheel] driver rejected effect %d, output disabled: %s\n",i,SDL_GetError());
    SDL_AtomicSet(&wheelCut,1);w->on[i]=1;wtHalt(w);return;
  }
@@ -170,7 +209,7 @@ static void wheelSet(Wheel *w,int i,const SDL_HapticEffect *e,int wanted){
   fprintf(stderr,"[wheel] effect %d accepted, driver status %d (1 playing, 0 idle, -1 unknown)\n",i,playing);
  }
  w->sent[i]=*e;
- if(refresh){w->on[i]=1;w->asked[i]=now;}
+ if(refresh){w->on[i]=1;w->checked[i]=w->asked[i]=now;}
 }
 static void wheelSend(int slot,const WheelForces *f){
  Wheel *w=&wheels[slot];
@@ -198,9 +237,21 @@ static void wheelSend(int slot,const WheelForces *f){
    wheelSet(w,i,&e,level(v)!=0);
   }
   e=w->sent[W_SINE];
+  e.periodic.length=150;
   e.periodic.magnitude=(Sint16)level(unit(f->sine));
   e.periodic.period=(Uint16)fminf(1000,fmaxf(4,f->period));
   wheelSet(w,W_SINE,&e,e.periodic.magnitude!=0);
+  /* Report the bounded request, separately from raw physics and device
+     status. A driver accepting an effect does not establish motor torque. */
+  float a[]={fabsf(f->constant),f->saturation,f->damper,f->sine};
+  for(int j=0;j<W_COUNT;j++)if(w->id[j]>=0)w->peak[j]=fmaxf(w->peak[j],a[j]);
+  Uint32 now=SDL_GetTicks();
+  if(!w->reportAt)w->reportAt=now;
+  if(now-w->reportAt>=5000){
+   fprintf(stderr,"[wheel] bounded request peaks %% push %.2f spring cap %.2f damping %.2f shake %.2f\n",
+       100*w->peak[0],100*w->peak[1],100*w->peak[2],100*w->peak[3]);
+   memset(w->peak,0,sizeof w->peak);w->reportAt=now;
+  }
  }
  SDL_UnlockJoysticks();
 }
@@ -216,7 +267,7 @@ static int wheelTest(int slot,float strength){
   fprintf(stderr,"[wheel] test pulse %.2f%%, command %s, driver status %d\n",
     100.f*e.periodic.magnitude/32767.f,ok?"accepted":SDL_GetError(),playing);
   /* Force the next race update to restore its own periodic effect. */
-  w->sent[W_SINE]=e;w->sent[W_SINE].periodic.length=150;
+  w->sent[W_SINE]=e;
   w->on[W_SINE]=1;w->asked[W_SINE]=SDL_GetTicks()-65;
   if(!ok)wtHalt(w);
   else if(playing>0)ok=3;
@@ -474,7 +525,17 @@ static void wheel_effects(void){
   unsigned a=GVA(0x8279da0);
   fprintf(stderr,"[ffb-probe] speed %d HUD %.1f revs %.1f\n",(int)rd32(a+0x3ac),rdss(a+0x3b0),rdss(a+0x3d4)*10);
  }
- if((s.seat[0]<0&&s.seat[1]<0)||!focus||mode<10||retry_loading()){wheelStop();return;}
+ int haveSeat=s.seat[0]>=0||s.seat[1]>=0;
+ if(wtActive&&wt.gain&&race){
+  static int prev=-1;
+  int reason=!haveSeat?1:!focus?2:retry_loading()?3:0;
+  if(reason!=prev){
+   fprintf(stderr,"[wheel] race P%d / %s / source %d\n",slot+1,
+     reason==1?"no active FFB device":reason==2?"focus lost or cut":reason==3?"reloading":"output enabled",s.source);
+   prev=reason;
+  }
+ }
+ if(!haveSeat||!focus||mode<10||retry_loading()){wheelStop();return;}
  if(race){
   unsigned car=GVA(0x8279da0);
   WheelCar c={(float)(int32_t)rd32(car+0x3ac),rdss(car+0x3d4)*10,rdss(car+0x3e4),

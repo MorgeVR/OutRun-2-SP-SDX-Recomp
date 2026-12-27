@@ -33,6 +33,12 @@ To share a setup on GitHub, post only the contents of Wheel-share.txt with your 
 
 **Audio and graphics** — The mixer now follows signed pitch changes in engine layers and interpolates fractional sample positions. On the music screen hold Brake and shift up or down for sound balance. Default Xbox controls are LT and D-pad up/down. Keyboard defaults are Down Arrow and Z/X. The pause menu also has an Audio mixer. On AMD hardware the standard pause panel tries a direct framebuffer copy for single-sample output. Check for the [pause] panel blit line in the runtime log. Feedback on physical AMD systems is welcome in [#1](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp/issues/1).
 
+### Logitech force feedback test
+
+When game forces are enabled, the G920 and G923 now try an explicit X direction on devices reporting exactly one force axis. Multi-axis devices keep the steering selector. The game waits until both required effects and the worker are available before requesting that driver centring be turned off. It checks for effects that go idle during playback. Forces still start disabled on new profiles. The maximum setting remains 20%.
+
+To report a wheel that feels light, share only the `[wheel]` lines from Local\runtime.log after a Single Player run. The log shows the chosen axis, driver status and peak requests after the output limit. These values cannot measure the physical torque. The first test setting is 5%. F8 cuts game forces for this session.
+
 ### Sound, motion and optional local sprites
 
 * **Audio mixer → Tyre skid** changes the player's skid sound relative to Effects. The default is 100%. To isolate sounds at the start line, try 0%, apply and restart the race. Road, engine and music have separate playback paths.
