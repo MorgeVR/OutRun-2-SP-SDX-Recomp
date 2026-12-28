@@ -2,6 +2,14 @@
 
 An unofficial Windows x64 port for the SDX 1.003 revision. This kit ships no game executable, generated game code, graphics, audio, saves or other original game files. You supply an extracted copy of the supported game. The installer reads that copy, validates 2,063 files and creates a separate local installation.
 
+## V-Sync Test 01
+
+V-Sync is on by default. To change it while playing, choose **Pause → Graphics → V-Sync → Apply settings**. In Split Screen, choose **Pause → Frame rate & benchmark → V-Sync → Apply settings**. One setting controls both views. The choice is saved in `Local/OutRun.ini` as `vsync=1` (on) or `vsync=0` (off). No restart is required.
+
+For a 60 Hz display, start with **Frame rate 60 Hz** and **V-Sync On**. The frame limit sets the target speed. V-Sync asks OpenGL or DXGI to present at the display refresh. If tearing persists, check the refresh rate in Windows and let the application control sync in the graphics driver profile for `Local/win64/or2.exe`. The start menu and launcher use separate executables. To see the experimental 120 Hz output, select a display mode of at least 120 Hz.
+
+This build includes the graphics and wheel changes below. The optional NVIDIA bridge remains a local add-on. Use a fresh folder and keep your previous installation until you have tested your display.
+
 ## DLAA Test 01
 
 Choose **Single Player → Pause → Graphics → Anti-aliasing → NVIDIA DLAA → Apply settings**. Use **3840 × 2160** for native 4K. The first activation can take several seconds. The race runs at the selected resolution with no upscaling. The HUD, CRT filter and any 120 Hz presentation step come later. Select **SMAA Ultra** to return to spatial AA.

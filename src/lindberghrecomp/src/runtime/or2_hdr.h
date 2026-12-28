@@ -30,6 +30,7 @@ static struct {
 static struct {
  HANDLE start,done,thread;
  int pending,paired,probe;
+ UINT interval;
  Uint64 midDue,midSubmit,midStamp;
  UINT midCount;
  Uint64 deadline,stamp,lead;
@@ -45,6 +46,17 @@ static struct {Uint64 ready,due,submit;} frameClock;
    process-wide priority change. The worker survives menu transitions. */
 typedef HANDLE (WINAPI *Or2JoinGames)(LPCWSTR,LPDWORD);
 typedef BOOL (WINAPI *Or2LeaveGames)(HANDLE);
+/* The worker receives a snapshot. Both halves of a 120 Hz pair use the
+   same interval even if the next game tick changes a shared option. */
+static HRESULT syncPresent(UINT interval){
+ static int last=-1;
+ HRESULT result=IDXGISwapChain_Present(hdr.swap,interval,0);
+ if(last!=(int)interval||FAILED(result)){
+  last=(int)interval;
+  fprintf(stderr,"[vsync] DXGI seat %d interval %u result %lx\n",split_id,interval,(unsigned long)result);
+ }
+ return result;
+}
 static DWORD WINAPI presentLoop(void *unused){
  HMODULE mm=NULL;HANDLE task=NULL;Or2LeaveGames leave=NULL;
  if(split_id&&unused){
@@ -63,7 +75,7 @@ static DWORD WINAPI presentLoop(void *unused){
       the immediate context until finishFull joins the entire pair. */
    waitDeadlineLead(flip.midDue,flip.lead);
    flip.midSubmit=SDL_GetPerformanceCounter();
-   flip.result=IDXGISwapChain_Present(hdr.swap,0,0);
+   flip.result=syncPresent(flip.interval);
    flip.midStamp=SDL_GetPerformanceCounter();
    if(FAILED(flip.result)){SetEvent(flip.done);continue;}
    if(flip.probe){
@@ -75,7 +87,7 @@ static DWORD WINAPI presentLoop(void *unused){
   }
   waitDeadlineLead(flip.deadline,flip.lead);
   frameClock.submit=SDL_GetPerformanceCounter();
-  flip.result=IDXGISwapChain_Present(hdr.swap,0,0);
+  flip.result=syncPresent(flip.interval);
   flip.stamp=SDL_GetPerformanceCounter();
   SetEvent(flip.done);
  }
@@ -102,7 +114,7 @@ static int ensureWorker(void){
 }
 static int queueFull(int paired){
  if(!ensureWorker())return 0;
- flip.paired=paired;
+ flip.paired=paired;flip.interval=(UINT)current.vsync;
  if(paired)flip.midDue=nextDeadline();
  /* Leave room for scheduler wake-up jitter in the 8.33 ms cadence.
     Only the timed flip uses elevated priority. No process-wide changes. */
@@ -369,18 +381,17 @@ static int hdrDraw(int w,int h,int mode,int *limit){
    waitDeadlineLead(frameClock.due,split_id&&!hdr.composed?500:flowDouble?3000:1000);*limit=0;
   }
   frameClock.submit=SDL_GetPerformanceCounter();
-  /* The high resolution clock above owns the deadline. A second wait
-     for the composited child can throttle the pair to 30 game ticks/s. */
-  HRESULT hr=IDXGISwapChain_Present(hdr.swap,0,0);
+  /* The clock still limits the game on high-refresh displays. */
+  HRESULT hr=syncPresent((UINT)current.vsync);
   if(flowDouble&&getenv("OR2_PROBE")&&g_frame%300==1)fprintf(stderr,"[motion] Present %lx\n",hr);
   if(FAILED(hr))return -12;
   if(!(GetWindowLongW(hdr.child,GWL_STYLE)&WS_VISIBLE))ShowWindow(hdr.child,SW_SHOWNOACTIVATE);
   return PRESENT_SPLIT_SDR;
  }
  /* Retire the parent OpenGL frame even when the DXGI child covers it. */
- if(!flowDouble)SDL_GL_SwapWindow(g_win.win);
+ if(!flowDouble)swapGL(g_win.win,1);
  if(*limit){ID3D11DeviceContext_Flush(hdr.ctx);pace();*limit=0;}
- if(FAILED(IDXGISwapChain_Present(hdr.swap,split_id&&flowDouble?0:1,0)))return -12;
+ if(FAILED(syncPresent((UINT)current.vsync)))return -12;
  if(!IsWindowVisible(hdr.child)&&!hdrTest())ShowWindow(hdr.child,SW_SHOWNOACTIVATE);
  return 1;
 }

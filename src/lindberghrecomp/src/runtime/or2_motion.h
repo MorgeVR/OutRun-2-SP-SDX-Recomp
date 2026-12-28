@@ -117,7 +117,7 @@ static void flowInterpose(void){
  if(!hdrPresent(w,h,&limit)){
   if(directSource)or2_fxaa(directSource,0);
   if(limit){glFlush();pace();}
-  SDL_GL_SwapWindow(g_win.win);
+  swapGL(g_win.win,0);
  }
  flowStamp(0,0);if(pair)seatSample(0);
  glBindFramebuffer(GL_FRAMEBUFFER,fb);

@@ -42,9 +42,9 @@ static int canReturn,returnChoice,canRetry,quitRow;
 static int or_count(void){
  if(page==TIME_TRIAL)return 8;
  if(page==HOME)return (split_id?8:14)+canReturn+canRetry;
- const int rows[]={11,10,11,PAD_COUNT+4,2,2,13,4,4,7,9,7,16,7,4,8,0,6};return rows[page];
+ const int rows[]={11,11,11,PAD_COUNT+4,2,2,13,4,4,7,9,7,16,7,5,8,0,6};return rows[page];
 }
-static int or_step(void){return page==TIME_TRIAL?32:split_id&&page==HOME?41:page==MIXER?43:page==DETAIL?49:page==KEYS?36:page==PAD?29:page==COAST?26:page==VIDEO?39:page==HOME?(or_count()==16?25:or_count()==15?27:or_count()==14?29:or_count()==13?31:or_count()==12?33:36):page>=ARCADE?55:page==FEEDBACK?30:72;}
+static int or_step(void){return page==TIME_TRIAL?32:split_id&&page==HOME?41:page==MIXER?43:page==DETAIL?49:page==KEYS?36:page==PAD?29:page==COAST?26:page==VIDEO?35:page==PERFORMANCE?43:page==HOME?(or_count()==16?25:or_count()==15?27:or_count()==14?29:or_count()==13?31:or_count()==12?33:36):page>=ARCADE?55:page==FEEDBACK?30:72;}
 static int or_top(void){return page==TIME_TRIAL?296:page==PERFORMANCE?345:page==COAST?134:split_id&&page==HOME?182:page==RADIO?237:page==HOME?148:(page==QUIT_GAME||page==RELOAD)?208:page>=FEEDBACK?148:148;}
 static int or_hit(int x,int y,int *dir){
  int w,h;SDL_GetWindowSize(g_win.win,&w,&h);
@@ -57,7 +57,7 @@ static int or_hit(int x,int y,int *dir){
 static const wchar_t *or_label(int i,wchar_t *v){
  static const wchar_t *names[][PAD_COUNT+6]={
  {L"Resume",L"Graphics",L"Keyboard",L"Controller",L"Drivers & feedback",L"CRT shaders",L"Jukebox",L"Arcade settings",L"Audio mixer",L"Road records",L"Exit to desktop"},
- {L"Internal resolution",L"Bloom",L"Sun glare",L"Anti-aliasing",L"Anisotropic filtering",L"Car reflections",L"Display mode",L"Frame rate",L"Restore defaults",L"Apply settings"},
+ {L"Internal resolution",L"Bloom",L"Sun glare",L"Anti-aliasing",L"Anisotropic filtering",L"Car reflections",L"Display mode",L"Frame rate",L"V-Sync",L"Restore defaults",L"Apply settings"},
  {L"Steer left",L"Steer right",L"Accelerate",L"Brake",L"Insert coin",L"Start",L"Shift up",L"Shift down",L"View",L"Restore defaults",L"Apply settings"},
  {L"Steering",L"Steering dead zone",L"Accelerate",L"Brake",L"Insert coin",L"Arcade start",L"Extra pause button",L"View",L"Shift up",L"Shift down",L"Previous track",L"Next track",L"Restore defaults",L"Apply settings"},
  {L"Go back",L"Yes, exit game"},{L"On next launch",L"Restart now"},
@@ -84,9 +84,10 @@ static const wchar_t *or_label(int i,wchar_t *v){
   if(i==canRetry+5)return L"Jukebox";
  }
  if(page==PERFORMANCE){
-  const wchar_t *keys[]={L"Frame rate",L"Sample window",L"Reset benchmark",L"Apply settings"};
+  const wchar_t *keys[]={L"Frame rate",L"V-Sync",L"Sample window",L"Reset benchmark",L"Apply settings"};
   if(i==0)wcscpy(v,draft.refresh?L"120 Hz EXP":L"60 Hz");
-  if(i==1)wcscpy(v,benchWindow==1?L"First 10 s":benchWindow==2?L"Last 10 s":L"Full run");
+  if(i==1)wcscpy(v,draft.vsync?L"On":L"Off");
+  if(i==2)wcscpy(v,benchWindow==1?L"First 10 s":benchWindow==2?L"Last 10 s":L"Full run");
   return keys[i];
  }
  if(page==DETAIL){
@@ -147,6 +148,7 @@ static const wchar_t *or_label(int i,wchar_t *v){
   if(i==1)swprintf(v,64,L"%d%%",10*draft.intensity);
  }
  if(page==VIDEO){
+  if(i==8)wcscpy(v,draft.vsync?L"On":L"Off");
   if(i==7)wcscpy(v,draft.refresh?L"120 Hz  EXP":L"60 Hz");
   if(i==6)wcscpy(v,draft.display==0?L"Borderless":draft.display==1?L"Windowed":L"Fullscreen");
   int w=widths[draft.resolution];
@@ -270,7 +272,7 @@ static void or_draw(HDC dc,HFONT title,HFONT item,HFONT hint){
    pause_text(dc,hint,34,98,tips[row],ice);
  }
  if(page==PERFORMANCE)benchPanel(dc,item,hint,ice,gold,white);
- if(page==VIDEO)pause_text(dc,hint,34,101,row==3?aaHint():row==7?flowHint():L"Restart for size, mode or reflections",ice);
+ if(page==VIDEO)pause_text(dc,hint,34,101,row==3?aaHint():row==7?flowHint():row==8?syncHint():L"Restart for size, mode or reflections",ice);
  if(page==QUIT_GAME)pause_text(dc,item,34,157,returnChoice==2?(split_id?L"Both cars will restart together.":L"Return to the starting grid.") : split_id?L"The race will end for both players.":L"Your current run will end.",ice);
  if(page==RELOAD){
    wcscpy(sub,L"Restart to apply your changes.");

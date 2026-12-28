@@ -24,6 +24,7 @@ typedef struct {
  SeatTimings timings[2];
  volatile LONG camera,photoOp,photoResult;
  Viewfinder request;
+ volatile LONG syncChoice; /* zero until first Apply, then 1 off / 2 on */
 } LocalPair;
 static LocalPair *pair;
 int split_id,split_vertical,split_keyboard;

@@ -1599,6 +1599,29 @@ static void splitGlInit(void)
 #endif
 
 #include "or2_gpu.h"
+/* Cache the request per current context. Only one surface waits for vblank.
+   When HDR presents via a child, its covered GL parent must retire at 0. */
+static int swapRequested=-1,swapObserved=-1,swapCheck;
+static SDL_GLContext swapContext;
+static void syncGL(int requested){
+    SDL_GLContext ctx=SDL_GL_GetCurrentContext();
+    if(swapContext==ctx&&swapRequested==requested)return;
+    swapContext=ctx;swapRequested=requested;swapObserved=-1;swapCheck=0;
+    if(SDL_GL_SetSwapInterval(requested)<0){
+        fprintf(stderr,"[vsync] GL seat %d interval %d unavailable: %s\n",split_id,requested,SDL_GetError());
+        return;
+    }
+    swapCheck=1;
+}
+static void swapGL(SDL_Window *window,int covered){
+    syncGL(covered?0:current.vsync);
+    SDL_GL_SwapWindow(window);
+    if(swapCheck){
+        swapObserved=SDL_GL_GetSwapInterval();swapCheck=0;
+        fprintf(stderr,"[vsync] GL seat %d requested %d reported %d covered %d\n",
+                split_id,swapRequested,swapObserved,covered);
+    }
+}
 
 int host_gl_context(void)
 {
@@ -1665,7 +1688,7 @@ int host_gl_context(void)
     glViewport(0, 0, g_win.w, g_win.h);
     glScissor(0, 0, g_win.w, g_win.h);
 #endif
-    SDL_GL_SetSwapInterval(env_int("LINDBERGH_VSYNC", 0));   /* the game paces itself; macOS stalls vsync swaps for hidden windows */
+    syncGL(current.vsync);
 #endif
     fprintf(stderr, "[window] GL context ready: %s / %s\n",
             (const char *)glGetString(GL_RENDERER), (const char *)glGetString(GL_VERSION));
@@ -2220,7 +2243,12 @@ static void pausePresent(int w,int h){
         directSource=0;
         if(hdrPresent(w,h,&limit))return;
     }
-    SDL_GL_SwapWindow(g_win.win);
+    swapGL(g_win.win,0);
+}
+static const wchar_t *syncHint(void){
+    if(!hdr.state&&!swapCheck&&swapRequested==draft.vsync&&swapObserved!=draft.vsync)
+        return L"Driver did not confirm V-Sync";
+    return draft.vsync?L"Sync to display  /  Reduces tearing":L"Frame limit only  /  May tear";
 }
 #include "or2_bench.h"
 #include "or2_panel.h"
@@ -2822,11 +2850,12 @@ static int hotd4_pause_loop(int w, int h)
                 quitRow=row;page=COAST;row=0;draft=current;
             }else if(split_id&&page==HOME&&select&&row==canRetry+2){
                 quitRow=row;page=PERFORMANCE;row=0;draft=current;benchWindow=0;
-            }else if(page==PERFORMANCE&&(back||row!=3||!select)){
+            }else if(page==PERFORMANCE&&(back||row!=or_count()-1||!select)){
                 if(back){draft=current;page=HOME;row=quitRow;}
                 else if(row==0&&(select||delta))draft.refresh^=1;
-                else if(row==1&&(select||delta))benchWindow=(benchWindow+3+(delta?delta:1))%3;
-                else if(row==2&&select){InterlockedIncrement(&pair->resetStats);benchWindow=0;page=HOME;row=0;draft=current;}
+                else if(row==1&&(select||delta))draft.vsync^=1;
+                else if(row==2&&(select||delta))benchWindow=(benchWindow+3+(delta?delta:1))%3;
+                else if(row==3&&select){InterlockedIncrement(&pair->resetStats);benchWindow=0;page=HOME;row=0;draft=current;}
             }else if(split_id&&page==HOME&&select&&row-canRetry>=3&&row-canRetry<=5){
                 quitRow=row;
                 page=row-canRetry==3?FEEDBACK:row-canRetry==4?MIXER:RADIO;
@@ -2873,7 +2902,7 @@ static int hotd4_pause_loop(int w, int h)
                 if(page==DETAIL)memset(draft.detail,0,sizeof draft.detail);
                 if(page==ADVANCED)memset(draft.advanced,0,sizeof draft.advanced);
                 if(page==COAST)coastPreset(&draft,draft.style);
-                if(page==VIDEO){draft.resolution=defaults.resolution;draft.bloom=draft.sun=10;selectAA(raceAA(&defaults));draft.af=4;draft.reflect=2;draft.display=defaults.display;draft.refresh=0;}
+                if(page==VIDEO){draft.resolution=defaults.resolution;draft.bloom=draft.sun=10;selectAA(raceAA(&defaults));draft.af=4;draft.reflect=2;draft.display=defaults.display;draft.refresh=0;draft.vsync=defaults.vsync;}
                 if(page==ARCADE){draft.freeplay=defaults.freeplay;draft.level=defaults.level;draft.bonus=0;draft.region=defaults.region;draft.autoskip=defaults.autoskip;}
                 if(page==MIXER){draft.music=draft.motor=draft.voices=draft.effects=draft.skid=draft.sensitivity=100;draft.ramp=defaults.ramp;}
                 if(page==FEEDBACK){draft.force=defaults.force;draft.vibration=defaults.vibration;memcpy(draft.haptic,defaults.haptic,sizeof draft.haptic);draft.wheel=defaults.wheel;if(!pair)draft.shared=0;}
@@ -2894,6 +2923,7 @@ static int hotd4_pause_loop(int w, int h)
                     if(row==2)draft.sun=(draft.sun+16+d)%16;
                     if(row==3)selectAA((raceAA(&draft)+8+d)%8);
                     if(row==7)draft.refresh^=1;
+                    if(row==8)draft.vsync^=1;
                     if(row==6)draft.display=(draft.display+3+d)%3;
                     if(row==5)draft.reflect=(draft.reflect+3+d)%3;
                     if(row==4)draft.af=(draft.af+5+d)%5;
@@ -3015,6 +3045,7 @@ static void frame_gl(void *arg)
     if(pair)InterlockedExchange(&pair->racing[split_id-1],inRace());
     split_log();taEnd(rd32(GVA(0x8303cf4)));driver_tick();finish_pair();if(!split_id)record_frame();
     if(pair&&pair->rate)current.refresh=pair->rate==120;
+    if(pair){LONG choice=pair->syncChoice;if(choice)current.vsync=choice==2;}
     if(pair&&pair->details){LONG d=pair->details;for(int j=0;j<6;j++)current.detail[j]=(d>>(2*j))&3;}
     sceneUpdate();radioTick();or2_sink_poll(0);
     if(getenv("OR2_PROBE")&&g_frame%300==0)fprintf(stderr,"[arcade-test] frame %u mode %u region %u credit %u timer %u score %u speed %u\n",g_frame,rd32(GVA(0x8303cf4)),rd32(GVA(0x826a9fc)),rd8(GVA(0x89498df)),rd32(GVA(0x830b748)),scorePeak,book.peak);
@@ -3130,7 +3161,7 @@ static void frame_gl(void *arg)
         if(!hdrPresent(win_w,win_h,&limit)){
             if(directSource)or2_fxaa(directSource,0);
             if(limit){glFlush();pace();}
-            SDL_GL_SwapWindow(g_win.win);
+            swapGL(g_win.win,0);
         }
         coast.aa=0;
         allowOverlap=0;

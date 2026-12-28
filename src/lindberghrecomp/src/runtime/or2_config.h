@@ -14,6 +14,7 @@ typedef struct {
  int lens[3];
  int chrono[3]; /* retain PB, ghost opacity, split notices */
  int skid; /* percentage of effects bus */
+ int vsync;
  int wheel; /* wheel forces: 0 physics, 1 the game's own, 2 both */
 } ORSettings;
 enum {HOME,VIDEO,KEYS,PAD,QUIT_GAME,RELOAD,FEEDBACK,TUBE,RADIO,ARCADE,MIXER,RECORDS,COAST,ADVANCED,PERFORMANCE,DETAIL,RESCUE,LENS,TIME_TRIAL};
@@ -27,7 +28,7 @@ static int activeReflection;
 static const ORSettings defaults={5,10,10,1,4,0,14,
  {SDL_SCANCODE_LEFT,SDL_SCANCODE_RIGHT,SDL_SCANCODE_UP,SDL_SCANCODE_DOWN,SDL_SCANCODE_C,SDL_SCANCODE_RETURN,SDL_SCANCODE_Z,SDL_SCANCODE_X,SDL_SCANCODE_V},
  {32,33,SDL_CONTROLLER_BUTTON_BACK,SDL_CONTROLLER_BUTTON_START,SDL_CONTROLLER_BUTTON_Y,SDL_CONTROLLER_BUTTON_A,SDL_CONTROLLER_BUTTON_DPAD_UP,SDL_CONTROLLER_BUTTON_DPAD_DOWN,
-  SDL_CONTROLLER_BUTTON_LEFTSHOULDER,SDL_CONTROLLER_BUTTON_RIGHTSHOULDER},6,7,0,0,10,2, 1,2,0,1,1,100,10,0,100,100,100,{0,0,0,0},0,2,{2,2,2,2,2,1,2,2,2,2,2,2},100,{7,6,9,5,5},{0,0,0,0,0},{0,0,0},{1,6,1},100,0};
+  SDL_CONTROLLER_BUTTON_LEFTSHOULDER,SDL_CONTROLLER_BUTTON_RIGHTSHOULDER},6,7,0,0,10,2, 1,2,0,1,1,100,10,0,100,100,100,{0,0,0,0},0,2,{2,2,2,2,2,1,2,2,2,2,2,2},100,{7,6,9,5,5},{0,0,0,0,0},{0,0,0},{1,6,1},100,1,0};
 static void coastPreset(ORSettings *v,int p){
  static const int values[4][12]={{0,0,0,0,0,0,0,0,0,0,2,0},{1,1,1,1,0,1,1,1,1,1,2,1},{2,2,2,2,2,1,2,2,2,2,2,2},{2,2,2,2,3,1,2,3,2,2,2,2}};
  v->style=p;memcpy(v->fx,values[p],sizeof v->fx);
@@ -72,6 +73,7 @@ static char cfg[MAX_PATH+80];
 int or2_w=3840,or2_h=2160,or2_display_w=3840,or2_display_h=2160,or2_af=16;
 float or2_bloom=1,or2_sun=1;
 static int valid_settings(const ORSettings *o){
+ if((unsigned)o->vsync>1)return 0;
  for(int i=0;i<4;i++)if((unsigned)o->advanced[i]>3)return 0;
  for(int i=0;i<5;i++)if((unsigned)o->haptic[i]>10)return 0;
  if((unsigned)o->voices>100||(unsigned)o->wheel>2)return 0;
@@ -109,10 +111,12 @@ void or2_load(void){
  char *last=strrchr(exe,'\\');if(last)*last=0;
  snprintf(cfg,sizeof cfg,"%s\\..\\%s",exe,getenv("OR2_PROBE")&&getenv("OR2_QA_CFG")?"qaMenu\\test.ini":"OutRun.ini");
  split_open();radioScan();current=defaults;
+ /* Legacy environment setting seeds profiles that have no saved choice. */
+ if(getenv("LINDBERGH_VSYNC"))current.vsync=!!env_int("LINDBERGH_VSYNC",1);
  FILE *f=fopen(cfg,"r");
  portable_profile_invalid=!f;
  if(f){
-   ORSettings o=defaults;
+   ORSettings o=current;
    int ok=fscanf(f,"[OutRun]\nresolution=%d\nbloom=%d\nsun=%d\nfxaa=%d\naf=%d\nstick=%d\ndeadzone=%d\nkeyboard=",
       &o.resolution,&o.bloom,&o.sun,&o.aa,&o.af,&o.stick,&o.dead)==7;
    for(int i=0;i<9;i++)ok&=fscanf(f,"%d",&o.keys[i])==1;
@@ -144,6 +148,10 @@ void or2_load(void){
    o.voices=o.effects; /* old mixer used the same slider for both */
    char line[160];
    while(fgets(line,sizeof line,f)){
+    if(!strncmp(line,"vsync=",6)){
+     if((line[6]=='0'||line[6]=='1')&&line[7+strspn(line+7," \t\r\n")]==0)o.vsync=line[6]-'0';
+     continue;
+    }
     int hz;if(sscanf(line,"frame_rate=%d",&hz)==1){o.refresh=hz==120;continue;}
     ORSettings t=o;
     if(sscanf(line,"drive_audio=%d %d %d %d %d %d",&t.voices,t.haptic,t.haptic+1,t.haptic+2,t.haptic+3,t.haptic+4)==6){
@@ -228,7 +236,7 @@ static int commit_settings(void){
  fprintf(f,"drive_audio=%d %d %d %d %d %d\n",draft.voices,draft.haptic[0],draft.haptic[1],draft.haptic[2],draft.haptic[3],draft.haptic[4]);
  fprintf(f,"tyre_skid=%d\n",draft.skid);
  fprintf(f,"wheel=%d\n",draft.wheel);
- fprintf(f,"frame_rate=%d\n",draft.refresh?120:60);
+ fprintf(f,"frame_rate=%d\nvsync=%d\n",draft.refresh?120:60,draft.vsync);
  int ok=!ferror(f);if(fclose(f)!=0)ok=0;
  if(!ok||!MoveFileExA(temp,cfg,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){DeleteFileA(temp);return 0;}
  current=draft;or2_params();
@@ -241,6 +249,7 @@ static int commit_settings(void){
   LONG details=0x1000;for(int i=0;i<6;i++)details|=current.detail[i]<<(2*i);
   InterlockedExchange(&pair->camera,4096|current.lens[0]|(current.lens[1]<<4)|(current.lens[2]<<8));
   InterlockedExchange(&pair->details,details);
+  InterlockedExchange(&pair->syncChoice,1+current.vsync);
   InterlockedExchange(&pair->rate,current.refresh?120:60);
   InterlockedIncrement(&pair->resetStats);
   LONG v=4|current.style;for(int i=0;i<12;i++)v|=current.fx[i]<<(3+i*2);LONG a=current.aa<<8;for(int i=0;i<4;i++)a|=current.advanced[i]<<(2*i);InterlockedExchange(&pair->advanced,a);InterlockedExchange(&pair->styles,v);}
