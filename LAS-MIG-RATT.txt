@@ -1,4 +1,4 @@
-OUTRUN 2 SP SDX     /     RATTEST 08 DD
+OUTRUN 2 SP SDX     /     RATTEST 09
 Windows x64, experimentell version baserad på RC4 och PR 2 + 3.
 
 KOM IGÅNG
@@ -11,7 +11,24 @@ KOM IGÅNG
 • Håll Shift vid start för att välja skärm och grafik. Testversionen
   börjar i 1080p och 60 Hz. Guidens XInput-rutor gäller handkontroller.
 
-NYTT I RATTEST 08 DD
+NYTT I RATTEST 09
+• Enhanced väljs för kända Logitech- och Thrustmaster-profiler om inget
+  metodval redan har sparats. Spelets kraft är av som förval.
+• T300RS, G29, G920, G923 och RS50 har knappförslag för kända enheter.
+  Efter kalibrering laddar M förslaget. B ger manuell mappning.
+  Kontrollera knapparna på din ratt och spara med Enter.
+• Pausa och välj Drivers & feedback → FFB method & setup.
+  Den gula raden visar tillämpad metod och rattstatus.
+  Prova Centring strength på 100 och 125 % i samma kurva.
+  Reglaget går från 50 till 200 % och påverkar bara centreringen i loppet.
+• Compare methods visar drivrutinens svar för varje metod. Välj med
+  vänster/höger. Starta Test spring eller Test vibration med Enter.
+  Testrutan mäter inte den fysiska kraften. Esc återställer körläget.
+  Välj Use in setup och sedan Apply settings för att spara ett byte.
+• Korta kantstenskontakter klingar av under 90 ms i Enhanced och
+  Direct Drive med Physics eller Combined. Testa både ett och två hjul.
+
+ÖVRIGA RATTINSTÄLLNINGAR
 • Välj PC-läge på Logitech RS50 eller MOZA R12 före start. Tryck W.
   Välj basen med Tab, separata pedaler med J och växelspak med K.
   Granska enheterna i Local\Wheel-check.txt om F inte ger 5 %.

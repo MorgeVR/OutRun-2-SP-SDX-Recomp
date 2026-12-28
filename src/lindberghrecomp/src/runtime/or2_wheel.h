@@ -96,7 +96,7 @@ static int wheelUseX(int vid,int pid,int axes){
 static int wheelReady(int slot){
  return wheels[slot].dev!=NULL||wheels[slot].native.effect!=NULL;
 }
-static void wheelOpen(int slot){
+static void wheelOpenAs(int slot,WTControl output){
  static const Uint16 kinds[W_COUNT]={SDL_HAPTIC_CONSTANT,SDL_HAPTIC_SPRING,SDL_HAPTIC_DAMPER,SDL_HAPTIC_SINE};
  SDL_Joystick *joy=SDL_GameControllerGetJoystick(g_pad[slot]);
  wheelClose(slot);
@@ -105,7 +105,7 @@ static void wheelOpen(int slot){
  if(!wtPad(g_pad[slot])||SDL_AtomicGet(&wheelCut))return;
  if(!wt.gain){fprintf(stderr,"[wheel] game FFB off, driver centring unchanged\n");return;}
  Wheel *w=&wheels[slot];
- w->control=current.output;w->requested=1;w->driver=-1;
+ w->control=output;w->requested=1;w->driver=-1;
  int method=w->control.method;
  int vid=SDL_JoystickGetVendor(joy),pid=SDL_JoystickGetProduct(joy);
  w->model=wtOutputModel(vid,pid,SDL_JoystickName(joy));
@@ -185,6 +185,7 @@ static void wheelOpen(int slot){
  }
  SDL_UnlockJoysticks();
 }
+static void wheelOpen(int slot){wheelOpenAs(slot,current.output);}
 /* Only rebind on a committed switch, while paused or before the next
    race snapshot. Changing the response alone never reopens a device. */
 static void wtApplyMethod(int retry){
@@ -367,6 +368,11 @@ static void wheelSend(int slot,const WheelForces *f,int setting){
   limited.spring*=wt.spring*.01f;limited.saturation*=wt.spring*.01f;
   limited.damper*=wt.damper*.01f;f=&limited;
   /* Cap the sum of the requested amplitudes, including condition saturation. */
+  if(f->race&&w->control.returnGain){
+   float gain=wtReturnPercent(w->control)*.01f;
+   limited.spring=unit(limited.spring*gain);
+   limited.saturation=unit(limited.saturation*gain);
+  }
   float sum=fabsf(f->constant)+unit(f->saturation)+unit(f->damper)+unit(f->sine);
   float limit=wt.gain*.01f;
   float k=wtAmplitude(limit,sum,f->race?w->control.boost:0);
@@ -519,6 +525,7 @@ typedef struct {
 enum {FEEL_PHYSICS,FEEL_ORIGINAL,FEEL_COMBINED};
 /* What the game thread hands to the wheel thread. */
 typedef struct {
+ unsigned kerbSides;Uint32 kerbAt;
  int source,race,menu,tuning,method;    /* menu: car or course selection */
  int seat[2];             /* the seat each slot's wheel belongs to, -1 for none */
  int slot;                /* the driver's */
@@ -527,6 +534,20 @@ typedef struct {
  Uint32 at,since;         /* this frame, and the first after a break */
  WheelCar car;
 } WheelFrame;
+/* Keep a short trackside contact even when the game publishes more than
+   one frame between force updates. Do not copy a contact across a pause. */
+static void wtContactFrame(WheelFrame *next,const WheelFrame *prev){
+ next->kerbAt=next->kerbSides=0;
+ if((unsigned)next->slot>=2||!next->race||!next->method||next->source==FEEL_ORIGINAL)return;
+ const WheelCar *c=&next->car;
+ unsigned sides=!!(c->left&GROUND_KERB)|(!!(c->right&GROUND_KERB)<<1);
+ if(c->speed<=5)return;
+ if(sides){next->kerbAt=next->at;next->kerbSides=sides;}
+ else if(prev->race&&prev->since==next->since&&prev->slot==next->slot&&prev->seat[next->slot]==next->seat[next->slot]&&
+         prev->source==next->source&&prev->method==next->method&&next->at-prev->kerbAt<90){
+  next->kerbSides=prev->kerbSides;next->kerbAt=prev->kerbAt;
+ }
+}
 static WheelFrame wheelFrame;
 static SDL_SpinLock frameLock;
 static SDL_atomic_t menuMoves,menuChoices;
@@ -590,7 +611,14 @@ static WheelForces raceForces(const WheelFrame *s,Uint32 now,float dt,const Boar
      Keep it distinct from the known rough and kerb masks. */
   if(any&0x2000)shake(&f,road*roll*.085f,58);
   if(any&GROUND_ROUGH)shake(&f,road*roll*(roughs?.24f:.17f),62-18*pace);
-  if(any&GROUND_KERB)shake(&f,road*roll*(kerbs?.37f:.27f),48-20*pace);
+  /* Give a single tyre a distinct kerb pulse, then decay over 90 ms.
+     Grass / rough and the road edge keep separate slower carriers. */
+  float age=(float)(now-s->kerbAt);
+  float tail=(any&GROUND_KERB)?1.f:s->kerbSides?unit(1.f-age/90.f):0.f;
+  if(tail>0){
+   int both=(any&GROUND_KERB)?kerbs:s->kerbSides==3;
+   shake(&f,road*roll*(both?.48f:.39f)*tail,45-21*pace);
+  }
   if(any&GROUND_EDGE)shake(&f,road*roll*.105f,49);
   if(board&&board->page>=12)shake(&f,road*roll*.25f*fabsf(board->knock),38);
  }
@@ -749,6 +777,45 @@ void or2_cue(unsigned sheet,unsigned cue){
  if(cue==4||cue==49||cue==50)SDL_AtomicAdd(&menuMoves,1);
  if(cue==52)SDL_AtomicAdd(&menuChoices,1);
 }
+/* Temporary A/B output only. No configuration is committed in this page.
+   Only an explicit spring or pulse action can start a finite test. */
+typedef struct {
+ int method,slot,result[3][2],tested,kind;
+} WTCompare;
+static WTCompare comparison={.slot=-1,.tested=-1};
+static void wtCompareEnd(void){
+ int slot=comparison.slot;
+ if(slot<0)return;
+ comparison.slot=-1;
+ wheelStop();
+ wheelClose(slot);
+ if(g_pad[slot]&&wtPad(g_pad[slot])&&SDL_GameControllerGetAttached(g_pad[slot]))
+  wheelOpen(slot);
+}
+static void wtCompareBegin(void){
+ wtCompareEnd();wheelStop();
+ comparison=(WTCompare){.method=draft.output.method,.slot=-1,.tested=-1};
+}
+static void wtCompareRun(int slot,int spring){
+ int method=comparison.method;
+ WTControl preview=draft.output;preview.method=method;
+ int result=0;
+ wheelStop();
+ if(comparison.slot!=slot)wtCompareEnd();
+ if(slot>=0&&slot<2&&wtPad(g_pad[slot])&&SDL_GameControllerGetAttached(g_pad[slot])&&
+    wtPower()&&(!split_id||slot==split_id-1)){
+  if(comparison.slot<0||wtPack(wheels[slot].control)!=wtPack(preview)||!wheelReady(slot)){
+   comparison.slot=slot;
+   wheelOpenAs(slot,preview);
+  }
+  if(wheelReady(slot)&&wtPower()&&wtPack(wheels[slot].control)==wtPack(preview))
+   result=wheelTest(slot,spring,spring?draft.force:draft.vibration);
+ }
+ comparison.tested=method;comparison.kind=spring;
+ comparison.result[method][spring]=result?result:-1;
+ fprintf(stderr,"[wheel] compare method %d %s / menu result %d / cap %d%%\n",
+    method,spring?"spring":"pulse",result,wt.gain<5?wt.gain:5);
+}
 static void wheelFeedbackHint(wchar_t *sub,int slot,int row,int result,int strength){
  Wheel *w=&wheels[slot];
  SDL_LockJoysticks();
@@ -831,6 +898,7 @@ static void wheel_effects(void){
  s.at=SDL_GetTicks();
  SDL_AtomicLock(&frameLock);
  s.since=SDL_AtomicGet(&wheelLive)&&s.at-wheelFrame.at<=125?wheelFrame.since:s.at;
+ wtContactFrame(&s,&wheelFrame);
  wheelFrame=s;
  SDL_AtomicUnlock(&frameLock);
  SDL_AtomicSet(&wheelLive,1);

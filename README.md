@@ -2,11 +2,19 @@
 
 An unofficial Windows x64 port for the SDX 1.003 revision. This kit ships no game executable, generated game code, graphics, audio, saves or other original game files. You supply an extracted copy of the supported game. The installer reads that copy, validates 2,063 files and creates a separate local installation.
 
-## Wheel Test 08 · Compare three force feedback methods
+## Wheel Test 09 · Compare wheel feedback from the pause menu
 
-Install **SDX-Portable-win64-0.8.0-rc5-wheel8.zip** in a fresh folder and keep 07 for comparison. Start with **Start.exe**, supply your own game files, then press **W** in the launcher. Centre the wheel, calibrate the axes and check the pedal meters with forces off. Press **F** to cycle Off, 5%, 10% and 20%. Save with **Enter**. Keep the driver at a low setting and begin at **5%** in the game. **F8** cuts game output for the session. Stop immediately if the wheel pulls away from centre.
+Install **SDX-Portable-win64-0.8.0-rc5-wheel9.zip** in a fresh folder and keep 08 for comparison. Start with **Start.exe**, supply your own game files, then press **W** in the launcher. Centre the wheel, calibrate the axes and check the pedal meters with forces off. Press **F** to cycle Off, 5%, 10% and 20%. Save with **Enter**. Keep the driver at a low setting and begin at **5%** in the game. **F8** cuts game output for the session. Stop immediately if the wheel pulls away from centre.
 
-Open **Pause → Drivers & feedback → FFB method & setup**. Select a method and **Apply settings**. Back cancels edits on this page. Old settings use Classic.
+Open **Pause → Drivers & feedback → FFB method & setup**. Select a method and **Apply settings**. Back cancels edits on this page. With no saved method, recognised Logitech and Thrustmaster profiles start on **Enhanced**. Other profiles start on Classic. A saved method, including Classic, takes priority across the installation. Choosing a method leaves the launcher force limit unchanged.
+
+### What to try in 09
+
+* **Compare methods** opens a table for Classic, Enhanced and Direct Drive. Left and right select a candidate. Choose **Test spring** or **Test vibration** to request a short effect. **Esc** restores the applied method. **Use in setup** copies the candidate into the draft. Select **Apply settings** to keep it. The table shows the initial driver response for each test. Only the person holding the wheel can confirm direction and strength.
+* **Centring strength** scales the driving spring independently of FFB boost from 50% to 200% in steps of 25%. Try 100% and 125% on the same bend. The menu tests stay fixed for comparison. Strong signals share the available output limit with the other effects.
+* The gold status line shows the applied method and device state. Pending changes appear separately. Steering-axis motion cannot move the selection in the feedback pages.
+* In Physics and Combined, Enhanced and Direct Drive distinguish single-wheel and double-wheel kerb contact. Short contacts decay over 90 ms so the feedback thread can pick them up. Report the course, location and speed for any missed kerb.
+* New T300RS, G29, G920, G923 and RS50 setups offer suggested button layouts for supported IDs. On the calibrated wheel screen press **M** to load the preset or **B** for manual binding. Verify buttons with your rim and driver, then press **Enter** to save. Existing bindings remain in place until edited.
 
 | FFB method | What the game sends |
 | --- | --- |
@@ -18,7 +26,7 @@ Direct Drive requires a recognised USB ID, unambiguous device selection, calibra
 
 ### MOZA R12 and Logitech RS50
 
-Wheel Test 08 DD adds the Logitech RS50 profile and a third R12 USB ID. Select native PC mode on your wheel before opening the launcher. In **W**, select the base with **Tab**. Use **J** for separate pedals and **K** for a separate shifter. These can be from other manufacturers. Only the calibrated wheel receives game forces. The launcher scan report in `Local/Wheel-check.txt` identifies the profile and USB eligibility.
+Wheel Test 09 retains the Logitech RS50 profile and a third R12 USB ID. Select native PC mode on your wheel before opening the launcher. In **W**, select the base with **Tab**. Use **J** for separate pedals and **K** for a separate shifter. These can be from other manufacturers. Only the calibrated wheel receives game forces. The launcher scan report in `Local/Wheel-check.txt` identifies the profile and USB eligibility.
 
 | Base | Output identification |
 | --- | --- |
@@ -53,7 +61,7 @@ Choose Single Player and leave **Wheel feedback** at **Physics**. Use **Test vib
 
 Drive a gentle bend and cross a road edge. Repeat with the next **FFB method** at the same game and driver limits. **Wheel tuning** remains independent. Base, Centre, Road and Both adjust the response in Physics and Combined. Auto picks Both for recognised G29/G920/G923/T300 IDs and Base otherwise. **Wheel feedback** selects the source. Original and Combined may need a restart to initialise the cabinet boards.
 
-Report your wheel, driver version, steering range, selected method, limit, spring direction and whether the two tests and road edge were perceptible. Copy only the `[wheel]` lines from `Local/runtime.log` before the next launch. Check that the first line identifies Wheel Test 08. Keep private paths, full logs, game files and `Local` off GitHub.
+Report your wheel, driver version, steering range, selected method, limit, spring direction and whether the two tests and road edge were perceptible. Copy only the `[wheel]` lines from `Local/runtime.log` before the next launch. Check that the first line identifies Wheel Test 09. Keep private paths, full logs, game files and `Local` off GitHub.
 
 Hardware comparisons are pending. With MinGW-w64 and SDL2 headers on Windows, run `python src/check_wheel.py` for the mock SDL and DirectInput tests. They exercise limits, direction, driver faults, focus loss and expiry without game files or a physical wheel.
 
@@ -77,7 +85,7 @@ To build the optional bridge after local installation, obtain the [NVIDIA DLSS S
 
 ## Graphics updates
 
-Wheel Test 08 includes the following graphics updates.
+Wheel Test 09 includes the following graphics updates.
 
 - **Graphics → Anti-aliasing → SMAA Ultra** uses color edges and a longer diagonal and horizontal search. It processes each frame independently before the HUD. SMAA 1x and all three TAA levels remain available. Choose **Apply settings** to save.
 - **Deluxe graphics → Enhanced water → High** keeps the stage colors and adds moving reflections and highlights.

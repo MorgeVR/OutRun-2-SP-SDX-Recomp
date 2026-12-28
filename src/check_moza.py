@@ -109,7 +109,8 @@ static void simulateRS50(int pid,const char *name){
  assert(!d.noForce&&!d.p.gain&&d.model==WT_RS50&&!*d.p.pedals);
  strcpy(d.p.pedals,usb);strcpy(d.p.shifter,lever);d.crp=2;
  calibrate(&d,w,p);
- d.p.keys[0]=7;
+ assert(d.p.keys[0]==9&&d.p.keys[7]==7);
+ d.p.keys[0]=21;
  const int gains[]={5,10,20,0,5};
  for(int i=0;i<5;i++){wtCycleOutput(&d);assert(d.p.gain==gains[i]);}
  assert(wtSaveAt(guid,&d.p,0)&&wtInstall(guid,&d.p)&&wt.gain==5);
@@ -117,7 +118,8 @@ static void simulateRS50(int pid,const char *name){
  assert(d.stage==5&&d.p.gain==5&&!strcmp(usb,d.p.pedals)&&!strcmp(lever,d.p.shifter));
  assert(!wtIndex(pi)&&!wtIndex(si)&&wtIndex(wi));
  SDL_GameController *pad=SDL_GameControllerOpen(wi);assert(pad&&wtPad(pad));
- assert(!SDL_JoystickSetVirtualButton(w,7,1));SDL_GameControllerUpdate();
+ assert(d.p.keys[0]==21);
+ assert(!SDL_JoystickSetVirtualButton(w,21,1));SDL_GameControllerUpdate();
  assert(SDL_GameControllerGetButton(pad,SDL_CONTROLLER_BUTTON_START));
  setAxis(p,2,-32768);assert(!wtTrigger(pad,0)&&!wtTrigger(pad,1));
  setAxis(p,0,-32768);assert(wtTrigger(pad,0)==32767);
@@ -133,6 +135,20 @@ static void simulateRS50(int pid,const char *name){
  wtActive=0;
  printf("PASS RS50 046d:%04x + USB CRP2 + TH8A, F cycle, buttons, steer, pedals, save, duplicate block\n",pid);
 }
+static void preset09(int vid,int pid,const char *name,int start){
+ int ix=attachVID(vid,pid,name,1);
+ SDL_Joystick *js=SDL_JoystickOpen(ix);assert(js);
+ char guid[33];wtDeviceGuid(ix,guid);
+ WTDraft slots[WT_SLOTS],d;wtProfiles(slots,&d,guid,8,ix);
+ assert(d.p.keys[0]==start&&!d.p.gain);
+ calibrate(&d,js,NULL);d.p.keys[0]=17;
+ assert(wtSaveAt(guid,&d.p,0)&&wtInstall(guid,&d.p));
+ wtProfiles(slots,&d,guid,8,ix);
+ assert(d.p.keys[0]==17&&!d.p.gain);
+ assert(wtSeedButtons(&d.p,ix)&&d.p.keys[0]==start&&!d.p.gain);
+ SDL_JoystickClose(js);assert(!SDL_JoystickDetachVirtual(ix));wtActive=0;
+ printf("PASS button preset / remap / reload / restore %s\n",name);
+}
 int main(void){
  SDL_SetMainReady();SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,"1");
  assert(!SDL_Init(SDL_INIT_GAMECONTROLLER));
@@ -144,6 +160,10 @@ int main(void){
  assert(wtCRPKind(0x346e,1,"MOZA CRP")==1);
  assert(wtCRPKind(0x346e,0x11,NULL)==2);
  assert(!wtCRPKind(0x046d,1,"CRP2"));
+ preset09(0x044f,0xb66e,"Thrustmaster T300RS",7);
+ preset09(0x046d,0xc266,"Logitech G923",9);
+ preset09(0x046d,0xc24f,"Logitech G29",9);
+ preset09(0x046d,0xc262,"Logitech G920",9);
  simulate(6,1);simulate(0x16,0x11);simulate(0x1c,0x11);
  simulateRS50(0xc276,"Logitech G HUB RS50");
  simulateRS50(0xc272,"Logitech RS50 Base for PlayStation/PC");

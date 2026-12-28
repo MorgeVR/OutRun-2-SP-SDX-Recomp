@@ -1,4 +1,4 @@
-/* Wheel Test 08. Native DirectInput output only. SDL retains input and calibration.
+/* Wheel Test 09. Native DirectInput output only. SDL retains input and calibration.
    One exclusive device, one verified X actuator, one finite effect. */
 #ifndef DIRECTINPUT_VERSION
 #define DIRECTINPUT_VERSION 0x0800

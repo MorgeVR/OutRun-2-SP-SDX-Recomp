@@ -3,16 +3,27 @@ enum { PAD_PREV=8, PAD_NEXT, PAD_COUNT };
 /* Output is independent of the physics / arcade source. The all-zero
    encoding keeps old profiles on the Wheel Test 07 signal path. */
 enum {WT_CLASSIC,WT_ENHANCED,WT_DIRECT};
-typedef struct {int method,minimum,rotation,centre,boost;} WTControl;
+typedef struct {int method,minimum,rotation,centre,boost,returnGain;} WTControl;
+/* Keep legacy zero as 100%. The order in the menu is 50 to 200. */
+static int wtReturnPercent(WTControl p){
+ return 50+25*((p.returnGain+2)%7);
+}
+static int wtNewMethod(int model){
+ switch(model){
+ case 25:case 27:case 29:case 920:case 923:case WT_DFGT:case WT_RS50:
+ case 150:case 248:case 300:case WT_TMX:return WT_ENHANCED;
+ default:return WT_CLASSIC;
+ }
+}
 static int wtOptionsOK(WTControl p){
- return (unsigned)p.method<=2&&(unsigned)p.minimum<=7&&(unsigned)p.rotation<=8&&(unsigned)p.centre<=3&&(unsigned)p.boost<=4;
+ return (unsigned)p.method<=2&&(unsigned)p.minimum<=7&&(unsigned)p.rotation<=8&&(unsigned)p.centre<=3&&(unsigned)p.boost<=4&&(unsigned)p.returnGain<=6;
 }
 static int wtPack(WTControl p){
- return p.method|(p.minimum<<4)|(p.rotation<<8)|(p.centre<<12)|(p.boost<<16);
+ return p.method|(p.minimum<<4)|(p.rotation<<8)|(p.centre<<12)|(p.boost<<16)|(p.returnGain<<20);
 }
 static WTControl wtUnpack(int value){
- WTControl p={value&15,(value>>4)&15,(value>>8)&15,(value>>12)&15,(value>>16)&15};
- return (unsigned)value<=0x4ffff&&wtOptionsOK(p)?p:(WTControl){0};
+ WTControl p={value&15,(value>>4)&15,(value>>8)&15,(value>>12)&15,(value>>16)&15,(value>>20)&15};
+ return (unsigned)value<=0x64ffff&&wtOptionsOK(p)?p:(WTControl){0};
 }
 static int wtDegrees(int model,WTControl p){
  static const int degrees[]={0,180,270,360,540,720,900,1080,1440};
@@ -43,7 +54,7 @@ typedef struct {
  int ffbTune; /* 0 Auto, 1 Classic, 2 Centre, 3 Road, 4 Both */
  WTControl output;
 } ORSettings;
-enum {HOME,VIDEO,KEYS,PAD,QUIT_GAME,RELOAD,FEEDBACK,TUBE,RADIO,ARCADE,MIXER,RECORDS,COAST,ADVANCED,PERFORMANCE,DETAIL,RESCUE,LENS,TIME_TRIAL,WHEEL_LAB};
+enum {HOME,VIDEO,KEYS,PAD,QUIT_GAME,RELOAD,FEEDBACK,TUBE,RADIO,ARCADE,MIXER,RECORDS,COAST,ADVANCED,PERFORMANCE,DETAIL,RESCUE,LENS,TIME_TRIAL,WHEEL_LAB,WHEEL_COMPARE};
 static const int widths[]={1280,1600,1920,2560,3200,3840,2560,3440,3840,3840,5120};
 static const int heights[]={720,900,1080,1440,1800,2160,1080,1440,1600,1080,1440};
 enum {RES_COUNT=sizeof widths/sizeof *widths};
@@ -65,6 +76,7 @@ static int coastValid(const ORSettings *v){
  return 1;
 }
 static ORSettings current,draft;
+static int wtMethodSaved;
 // Preserve older INI files. The race renderer prioritizes temporal, then SMAA,
 // then the output FXAA pass. Keep the two settings pages in sync.
 static int dlStatus(void);
@@ -137,7 +149,7 @@ void or2_load(void){
  char exe[MAX_PATH+1]={0};GetModuleFileNameA(NULL,exe,MAX_PATH);
  char *last=strrchr(exe,'\\');if(last)*last=0;
  snprintf(cfg,sizeof cfg,"%s\\..\\%s",exe,getenv("OR2_PROBE")&&getenv("OR2_QA_CFG")?"qaMenu\\test.ini":"OutRun.ini");
- split_open();radioScan();current=defaults;
+ split_open();radioScan();current=defaults;wtMethodSaved=0;
  /* Legacy environment setting seeds profiles that have no saved choice. */
  if(getenv("LINDBERGH_VSYNC"))current.vsync=!!env_int("LINDBERGH_VSYNC",1);
  FILE *f=fopen(cfg,"r");
@@ -177,8 +189,11 @@ void or2_load(void){
    while(fgets(line,sizeof line,f)){
     if(!strncmp(line,"ffb_output=",11)){
      size_t digits=strspn(line+11,"0123456789");
-     if(digits&&digits<=6&&!line[11+digits+strspn(line+11+digits," \t\r\n")])
-       o.output=wtUnpack(atoi(line+11));
+     if(digits&&digits<=7&&!line[11+digits+strspn(line+11+digits," \t\r\n")])
+     {
+       int v=atoi(line+11);o.output=wtUnpack(v);
+       wtMethodSaved=wtPack(o.output)==v;
+     }
      continue;
     }
     if(!strncmp(line,"ffb_tune=",9)){
@@ -228,7 +243,7 @@ void or2_load(void){
     if((count==9||count==11||count==13)&&coastValid(&t))o=t;
    }
    fclose(f);if(ok&&valid_settings(&o))current=o;else {
-     portable_profile_invalid=1;
+     portable_profile_invalid=1;wtMethodSaved=0;
      fprintf(stderr,"[or2-settings] invalid profile, using defaults\n");
    }
  }
@@ -272,11 +287,14 @@ static int commit_settings(void){
  fprintf(f,"scene_detail=%d %d %d %d %d\n",draft.detail[0],draft.detail[1],draft.detail[2],draft.detail[3],draft.detail[4]);
  fprintf(f,"drive_audio=%d %d %d %d %d %d\n",draft.voices,draft.haptic[0],draft.haptic[1],draft.haptic[2],draft.haptic[3],draft.haptic[4]);
  fprintf(f,"tyre_skid=%d\n",draft.skid);
- fprintf(f,"ffb_output=%d\n",wtPack(draft.output));
+ int saveMethod=wtMethodSaved||page==WHEEL_LAB||(page==FEEDBACK&&wtActive)||wtPack(draft.output);
+ if(saveMethod)
+  fprintf(f,"ffb_output=%d\n",wtPack(draft.output));
  fprintf(f,"wheel=%d\nffb_tune=%d\n",draft.wheel,draft.ffbTune);
  fprintf(f,"frame_rate=%d\nvsync=%d\n",draft.refresh?120:60,draft.vsync);
  int ok=!ferror(f);if(fclose(f)!=0)ok=0;
  if(!ok||!MoveFileExA(temp,cfg,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){DeleteFileA(temp);return 0;}
+ wtMethodSaved=!!saveMethod;
  current=draft;or2_params();
  if(pair){
   LONG h=current.force|(current.vibration<<4)|(current.wheel<<28);

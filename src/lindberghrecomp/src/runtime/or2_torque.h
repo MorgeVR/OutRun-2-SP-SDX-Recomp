@@ -57,6 +57,8 @@ static WTMix wtMix(WTFilter *f,int model,WTControl o,const WheelForces *in,
  float delta=wtAngle(model,o,wtClamp(in->centre))-angle;
  float k=wt.spring*.01f;
  float centre=wtColumn(model,o,delta,in->spring*k,in->saturation*k,tune);
+ /* Driver-adjusted return gain never multiplies vibration or damping. */
+ if(in->race)centre=wtClamp(centre*wtReturnPercent(o)*.01f);
  float damper=-f->velocity*unit(in->damper)*wt.damper*.01f;
  float road=unit(in->sine);
  if((tune&2)&&in->terrain>0)road=unit(road*(2-unit(in->terrain)));

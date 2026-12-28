@@ -15,7 +15,7 @@ static void wtReport(int selected, SDL_Joystick *js){
  if(!f)return;
  SDL_version version;SDL_GetVersion(&version);
  int count=SDL_NumJoysticks();
- fprintf(f,"SDX Wheel Test 08 DD / SDL %u.%u.%u / devices=%d\n",
+ fprintf(f,"SDX Wheel Test 09 / SDL %u.%u.%u / devices=%d\n",
    version.major,version.minor,version.patch,count);
  for(int i=0;i<count;i++){
    fprintf(f,"Device %d VID=%04x PID=%04x model=%d gamepad=%d%s\n",i,
@@ -62,6 +62,23 @@ static void wtDrafts(WTDraft drafts[WT_SLOTS],WTDraft *d,const char *g,int n){
  }
  *d=drafts[b.selected];
 }
+/* Suggested SDL button indices. B remaps each action. Never seed a saved
+   slot, an imported profile or a wheel without enough physical buttons. */
+static int wtSeedButtons(WTProfile *p,int ix){
+ if(ix<0||ix>=SDL_NumJoysticks())return 0;
+ int model=wtModel(ix),pid=SDL_JoystickGetDeviceProduct(ix);
+ static const int t300[]={7,2,4,3,1,0,6,-1,-1};
+ static const int logi[]={9,0,2,3,4,5,8,7,6};
+ const int *map=NULL;
+ if(model==300&&(pid==0xb66e||pid==0xb66f||pid==0xb66d))map=t300;
+ if((model==29||model==920||model==923||model==WT_RS50)&&wtCanForce(ix))map=logi;
+ if(!map)return 0;
+ SDL_Joystick *js=SDL_JoystickOpen(ix);if(!js)return 0;
+ int count=SDL_JoystickNumButtons(js);SDL_JoystickClose(js);
+ for(int i=0;i<WT_KEYS;i++)if(map[i]>=count)return 0;
+ memcpy(p->keys,map,sizeof p->keys);
+ return 1;
+}
 static void wtProfiles(WTDraft drafts[WT_SLOTS],WTDraft *d,const char *g,int n,int ix){
  wtDrafts(drafts,d,g,n);
  int model=wtModel(ix);if(!model)model=WT_GENERIC;
@@ -72,6 +89,7 @@ static void wtProfiles(WTDraft drafts[WT_SLOTS],WTDraft *d,const char *g,int n,i
   v->noForce=!canForce;
   if(!v->stage){
    wtDefaults(&v->p,model);
+   if(!(v->saved&(1<<a)))wtSeedButtons(&v->p,ix);
    if(pedal>=0&&!(v->saved&(1<<a)))wtDeviceGuid(pedal,v->p.pedals);
   }
   if(v->noForce)v->p.gain=0;
@@ -315,7 +333,7 @@ static void wtDraw(HDC dc,WTDraft *d,const wchar_t *deviceName){
    fit(dc,86,344,19,490,WHITE,stage==5?L"Keyboard shortcuts":
      stage==4&&(d->crp||d->model==WT_R12)?L"Release gas. Hold your usual full braking pressure.":hint[stage]);
    if(stage==5){
-    label(dc,86,377,21,1,GOLD,L"B    Bind buttons, paddles, coin and view");
+    fit(dc,86,377,21,490,GOLD,L"B   Bind buttons and paddles     M   Preset");
     if(p->gain)swprintf(s,128,L"P   Player %d      F   FFB limit %d%%      T   Tune",p->seat+1,p->gain);
     else swprintf(s,128,L"P   Player %d      F   Game FFB off     T   Tune",p->seat+1);
     label(dc,86,412,19,0,ICE,s);
@@ -469,6 +487,7 @@ static int wtSetup(HDC dc,SDL_Renderer *renderer,SDL_Texture *tex,void *pixels){
        WTProfile prev=d.p;wtStart(&d,d.n);
        d.slot=slot;d.saved=saved;d.model=model;d.noForce=noForce;wtDefaults(&d.p,model);
        if(key==SDLK_j){d.p=prev;d.p.gain=0;}
+       else wtSeedButtons(&d.p,wtFindGuid(guid));
        strcpy(d.p.pedals,prev.pedals);
        break;
      }
@@ -489,6 +508,10 @@ static int wtSetup(HDC dc,SDL_Renderer *renderer,SDL_Texture *tex,void *pixels){
        wtReport(wtFindGuid(guid),js);
        d.leverStep=lever&&key==SDLK_s;d.gateStep=lever&&key==SDLK_h;
        d.notice=lever?NULL:L"Use K to choose a USB shifter.";
+       continue;
+     }
+     if(key==SDLK_m){
+       d.notice=wtSeedButtons(&d.p,wtFindGuid(guid))?L"Button preset loaded. Enter saves. B remaps.":L"No button preset for this wheel. Use B to bind.";
        continue;
      }
      if(key==SDLK_b){d.button=0;d.conflict=0;d.notice=NULL;}

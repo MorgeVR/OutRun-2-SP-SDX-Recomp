@@ -1378,8 +1378,13 @@ int host_window_open(const char *title)
         return 0;
     }
 
-    fprintf(stderr,"[wheel] SDX Wheel Test 08 / 0.8.0-rc5-wheel8 / DD revision / requested source %d tuning %d\n",current.wheel,current.ffbTune);
+    fprintf(stderr,"[wheel] SDX Wheel Test 09 / 0.8.0-rc5-wheel9 / comparison / requested source %d tuning %d\n",current.wheel,current.ffbTune);
     wtFromLauncher();
+    if(wtActive&&!wtMethodSaved){
+      for(int ix=0;ix<SDL_NumJoysticks();ix++)if(wtIndex(ix)&&wtCanForce(ix)){
+        current.output.method=wtNewMethod(wtModel(ix));break;
+      }
+    }
     if(wtActive&&(wt.lever[0]||wt.gate[0]))atexit(wtCloseLever);
     if(wtActive&&*wt.pedals)atexit(wtClosePedals);
     if(split_id&&getenv("OR2_PROBE")&&getenv("OR2_VIRTUAL")){
@@ -2738,12 +2743,13 @@ static int hotd4_pause_loop(int w, int h)
             SDL_Event e;
             qaDevices();
             if(pair)split_wait_peer();
+            if(page==WHEEL_COMPARE&&lostPads())wtCompareEnd();
             if(lostPads()&&lostPads()!=shownLost&&page!=QUIT_GAME){
                 page=RESCUE;row=orListen=saveError=0;stop_motors();
                 pause_panel(&menu);pause_draw(&menu);
             }
             shownLost=lostPads();
-            if(page==WHEEL_LAB&&wtActive&&SDL_GetTicks()-wheelDraw>=100){
+            if((page==WHEEL_LAB||page==WHEEL_COMPARE)&&wtActive&&SDL_GetTicks()-wheelDraw>=100){
                 wheelDraw=SDL_GetTicks();pause_panel(&menu);pause_draw(&menu);
             }
             if(test && *test){
@@ -2770,7 +2776,10 @@ static int hotd4_pause_loop(int w, int h)
             if(wtActive&&e.type==SDL_KEYDOWN&&e.key.keysym.sym==SDLK_F8){
                 SDL_AtomicSet(&wheelCut,1);wheelStop();redraw=1;
             }
-            if(e.type==SDL_CONTROLLERDEVICEADDED||e.type==SDL_CONTROLLERDEVICEREMOVED){pad_event(&e);testResult=0;redraw=1;}
+            if(e.type==SDL_CONTROLLERDEVICEADDED||e.type==SDL_CONTROLLERDEVICEREMOVED){
+                if(page==WHEEL_COMPARE){wtCompareEnd();page=WHEEL_LAB;row=10;}
+                pad_event(&e);testResult=0;redraw=1;
+            }
             if(e.type==SDL_AUDIODEVICEREMOVED&&!e.adevice.iscapture)or2_sink_poll((int)e.adevice.which);
             if(lostPads()&&page!=RESCUE&&page!=QUIT_GAME){
                 page=RESCUE;row=orListen=saveError=0;stop_motors();redraw=1;
@@ -2823,6 +2832,11 @@ static int hotd4_pause_loop(int w, int h)
                 select=k==SDL_CONTROLLER_BUTTON_A;move=(k==SDL_CONTROLLER_BUTTON_DPAD_DOWN)-(k==SDL_CONTROLLER_BUTTON_DPAD_UP);
                 delta=(k==SDL_CONTROLLER_BUTTON_DPAD_RIGHT)-(k==SDL_CONTROLLER_BUTTON_DPAD_LEFT);
             }else if(e.type==SDL_CONTROLLERAXISMOTION && (e.caxis.axis==SDL_CONTROLLER_AXIS_LEFTY||e.caxis.axis==SDL_CONTROLLER_AXIS_LEFTX)){
+                /* A spring test moves the steering axis. It must not change a menu option. */
+                if(wtActive&&(page==FEEDBACK||page==WHEEL_LAB||page==WHEEL_COMPARE)){
+                    SDL_GameController *source=SDL_GameControllerFromInstanceID(e.caxis.which);
+                    if(wtPad(source))continue;
+                }
                 int vertical=e.caxis.axis==SDL_CONTROLLER_AXIS_LEFTY;
                 int *held=vertical?&stick:&horiz;
                 if(abs(e.caxis.value)<9000)*held=0;
@@ -2875,6 +2889,18 @@ static int hotd4_pause_loop(int w, int h)
                 if(select){quitRow=row;returnChoice=row==7+canRetry&&canReturn;page=QUIT_GAME;row=0;}
             }else if(page==FEEDBACK&&row==13&&select){
                 stop_motors();beforeWheelLab=draft;page=WHEEL_LAB;row=0;
+            }else if(page==WHEEL_COMPARE){
+                if(back||(select&&(row==3||row==4))){
+                    if(!back&&row==3)draft.output.method=comparison.method;
+                    wtCompareEnd();page=WHEEL_LAB;row=!back&&row==3?12:10;
+                }else if((!row&&select)||delta){
+                    wheelStop();
+                    comparison.method=(comparison.method+3+(delta?delta:1))%3;
+                }else if(select&&(row==1||row==2)){
+                    wtCompareRun(pad_slot(driver_id()),row==1);
+                }
+            }else if(page==WHEEL_LAB&&row==10&&select){
+                wtCompareBegin();page=WHEEL_COMPARE;row=0;
             }else if(page==WHEEL_LAB&&back){
                 draft=beforeWheelLab;page=FEEDBACK;row=13;
             }else if(page==COAST&&row==13&&select){
@@ -2909,6 +2935,8 @@ static int hotd4_pause_loop(int w, int h)
                 else{
                   if(page==FEEDBACK||page==WHEEL_LAB){
                    wtApplyMethod(1);
+                   fprintf(stderr,"[wheel] centring strength %d%% / requested output %d / ready %d\n",
+                       wtReturnPercent(current.output),current.output.method,wheelReady(pad_slot(driver_id())));
                    fprintf(stderr,"[wheel] applied method %d minimum %d rotation %d centring %d boost %d%%\n",
                        current.output.method,current.output.minimum,current.output.rotation,current.output.centre,100+25*current.output.boost);
                   }
@@ -2941,6 +2969,7 @@ static int hotd4_pause_loop(int w, int h)
                  if(o->method&&row==3)o->centre=(o->centre+4+d)%4;
                  if(row==4)draft.force=(draft.force+11+d)%11;
                  if(row==5)draft.vibration=(draft.vibration+11+d)%11;
+                 if(row==9)o->returnGain=(SDL_clamp((o->returnGain+2)%7+d,0,6)+5)%7;
                  if(row==8)o->boost=SDL_clamp(o->boost+d,0,4);
                  if(row==6||row==7)draft.haptic[9-row]=(draft.haptic[9-row]+11+d)%11;
                 }else if(page==DETAIL){if(row<6)draft.detail[row]=(draft.detail[row]+3+d)%3;}
@@ -3005,7 +3034,7 @@ static int hotd4_pause_loop(int w, int h)
         }
 
 
-        stop_motors();photo_stop_drag(&menu);
+        wtCompareEnd();stop_motors();photo_stop_drag(&menu);
         raw_suspended=0;raw_release();
         host_guest_clock_pause(0);
         fprintf(stderr, "[pause] closed at frame %u (action %d)\n", g_frame, action);
