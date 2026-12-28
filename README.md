@@ -2,9 +2,20 @@
 
 An unofficial Windows x64 port for the SDX 1.003 revision. This kit ships no game executable, generated game code, graphics, audio, saves or other original game files. You supply an extracted copy of the supported game. The installer reads that copy, validates 2,063 files and creates a separate local installation.
 
-## Wheel Test 06 · Compare wheel feel
+## Wheel Test 07 · MOZA R12 and CRP2
 
-Start in a fresh folder with **SDX-Portable-win64-0.8.0-rc5-wheel6.zip** and keep 05 for comparison. Open **Start.exe**, install from your own game files, then press **W** in the launcher. Calibrate steering and both pedals. Check the live meters before enabling forces. **F** cycles the game limit from Off to 5%, 10% and 20%. Choose **5%** for the first comparison and press **Enter** to save. **F8** cuts game forces for this session. Stop the test if the wheel pulls the wrong way.
+This is an experimental profile. Virtual SDL tests cover steering, pedal calibration, saved profiles and reconnects. Physical steering, brake feel and force feedback still need a hardware test.
+
+1. Check both pedals in [MOZA Pit House](https://support.mozaracing.com/en/support/solutions/articles/70000668979-moza-crp2-pedals-support). Use one connection for the pedals. Connect them directly to the PC by USB, or use the base if Windows exposes independent throttle and brake axes there.
+2. Open **Start.exe** and press **W**. Check that the selected wheel is **MOZA R12**. A new profile automatically selects a single recognised USB pedal set. Some devices report **MOZA CRP family**. Use **J** to change the source. If two devices share an identical ID, disconnect the extra set before calibrating.
+3. Release both pedals, centre the wheel and follow the steering prompts. Press the throttle fully when prompted, then release it before capturing the brake. Use the pressure you normally want for full braking. Check each live meter independently and press **Enter** to save. Slots **1**, **2** and **3** let you keep separate calibrations.
+4. Start with force feedback **Off**. If the R12 is recognised only by name, forces stay disabled. After a USB reconnect, release the pedals before using them again.
+
+If the setup fails, include the device names and USB IDs from the wheel check and the relevant `[wheel]` lines. Developers with MinGW-w64 and SDL2 can run `python src/check_moza.py` with the physical R12 and CRP disconnected.
+
+### Compare wheel feel
+
+Start in a fresh folder with **SDX-Portable-win64-0.8.0-rc5-wheel7.zip** and keep 06 for comparison. Open **Start.exe**, install from your own game files, then press **W** in the launcher. Calibrate steering and both pedals. Check the live meters before enabling forces. **F** cycles the game limit from Off to 5%, 10% and 20%. Choose **5%** for the first comparison and press **Enter** to save. **F8** cuts game forces for this session. Stop the test if the wheel pulls the wrong way.
 
 ### A short A/B drive
 
@@ -24,7 +35,7 @@ These choices apply to **Physics** and **Combined**. **Original** follows the ca
 
 ### Feedback and checks
 
-Please report your wheel, driver version, steering range, selected limit and whether each test was perceptible. Mention the difference between Classic and Both in the bend and over the edge. After exiting, copy **only** the `[wheel]` lines from `Local/runtime.log` before the next launch. The first line should identify Wheel Test 06. Keep private paths, full logs, game files and `Local` off GitHub.
+Please report your wheel, driver version, steering range, selected limit and whether each test was perceptible. Mention the difference between Classic and Both in the bend and over the edge. After exiting, copy **only** the `[wheel]` lines from `Local/runtime.log` before the next launch. The first line should identify Wheel Test 07. Keep private paths, full logs, game files and `Local` off GitHub.
 
 Source 0 is Physics, 1 is Original and 2 is Combined. In a race, tuning bits 0/1/2/3 mean Classic/Centre/Road/Both. Effect IDs 0/1/2/3 mean constant force/spring/damper/vibration. The log separates board commands, the requested amplitudes after limiting and the driver's playback reports. Idle counts are observations during active requests. A confirmed restart means the driver reported playback immediately after a retry.
 
@@ -50,7 +61,7 @@ To build the optional bridge after local installation, obtain the [NVIDIA DLSS S
 
 ## Graphics updates
 
-Wheel Test 06 includes the following graphics updates.
+Wheel Test 07 includes the following graphics updates.
 
 - **Graphics → Anti-aliasing → SMAA Ultra** uses color edges and a longer diagonal and horizontal search. It processes each frame independently before the HUD. SMAA 1x and all three TAA levels remain available. Choose **Apply settings** to save.
 - **Deluxe graphics → Enhanced water → High** keeps the stage colors and adds moving reflections and highlights.
@@ -67,7 +78,7 @@ For an H-pattern shifter such as a TH8A on USB, open the preview, press **K** un
 | --- | --- |
 | Logitech | G25, G27, G29, G920, G923, Driving Force GT |
 | Thrustmaster | T150, TMX, T248, T300RS / GT |
-| MOZA | R3, R5, R9 |
+| MOZA | R3, R5, R9, R12 and CRP2 pedals (experimental) |
 | Fanatec | CSL DD and GT DD Pro share the DD preset |
 | Turtle Beach | VelocityOne Race KD3 by Windows product name |
 | Universal | Tab cycles devices, including unrecognised wheels. Steering, buttons and pedals only. |

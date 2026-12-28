@@ -1,0 +1,129 @@
+"""Simulate MOZA USB devices on Windows using the launcher's MinGW/SDL2 toolchain."""
+from pathlib import Path
+import os, shutil, subprocess, tempfile
+
+source = r"""
+/* Build as a stand-alone test with the launcher's SDL2 and Windows libraries.
+   Use only SDL virtual joysticks. Never initialise the haptic subsystem. */
+#include "games/or2/src/launcher.c"
+#include <assert.h>
+
+static int attach(int pid,const char *name,int wheel){
+ SDL_VirtualJoystickDesc v={0};
+ v.version=SDL_VIRTUAL_JOYSTICK_DESC_VERSION;
+ v.type=wheel?SDL_JOYSTICK_TYPE_WHEEL:SDL_JOYSTICK_TYPE_UNKNOWN;
+ v.vendor_id=0x346e;v.product_id=pid;v.name=name;
+ v.naxes=wheel?8:3;v.nbuttons=wheel?40:0;v.nhats=wheel?1:0;
+ int i=SDL_JoystickAttachVirtualEx(&v);
+ assert(i>=0&&SDL_JoystickIsVirtual(i));
+ return i;
+}
+static void setAxis(SDL_Joystick *js,int i,int value){
+ assert(!SDL_JoystickSetVirtualAxis(js,i,(Sint16)value));
+ SDL_JoystickUpdate();
+}
+static void capture(WTDraft *d,SDL_Joystick *w,SDL_Joystick *p,int step){
+ for(int i=0;i<d->n;i++)d->raw[i]=SDL_JoystickGetAxis(w,i);
+ d->pn=p?SDL_JoystickNumAxes(p):0;
+ for(int i=0;i<d->pn;i++)d->pr[i]=SDL_JoystickGetAxis(p,i);
+ assert(d->stage==step);wtCapture(d);
+ assert(d->stage==step+1);
+}
+static void calibrate(WTDraft *d,SDL_Joystick *w,SDL_Joystick *p){
+ SDL_Joystick *unit=p?p:w;
+ int gas=p?0:4,brake=p?2:6;
+ setAxis(w,0,0);setAxis(unit,gas,32767);setAxis(unit,brake,-32768);
+ capture(d,w,p,0);
+ setAxis(w,0,-30000);capture(d,w,p,1);
+ setAxis(w,0,30000);capture(d,w,p,2);
+ setAxis(w,0,0);setAxis(unit,gas,-32768);capture(d,w,p,3);
+ if(p){wtCapture(d);assert(d->stage==4);} /* still applying throttle */
+ setAxis(unit,gas,32767);setAxis(unit,brake,12000);capture(d,w,p,4);
+ assert(d->p.gas==gas&&d->p.brake==brake&&d->p.steer==0);
+ assert(wtPedal(&d->p,0,32767)==0&&wtPedal(&d->p,1,12000)==32767);
+ assert(wtPedal(&d->p,1,-12000)>12000&&wtPedal(&d->p,1,-12000)<16000);
+ assert(wtSteer(&d->p,-30000)==-32767&&wtSteer(&d->p,30000)==32767);
+}
+static void simulate(int baseID,int pedalID){
+ int pi=attach(pedalID,"MOZA CRP2 Pedals",0),wi=attach(baseID,"MOZA R12",1);
+ SDL_Joystick *w=SDL_JoystickOpen(wi),*p=SDL_JoystickOpen(pi);assert(w&&p);
+ char guid[33],usb[33];wtDeviceGuid(wi,guid);wtDeviceGuid(pi,usb);
+ assert(wtCRP(pi)==2&&!wtModel(pi)&&wtPeripheral(pi)&&wtModel(wi)==WT_R12);
+ assert(!wtPeripheral(wi)&&wtAutoCRP()==pi);
+ assert(wtNext(pi-1,0,"","")==wi);
+ WTDraft slots[WT_SLOTS],d;
+ wtProfiles(slots,&d,guid,8,wi);
+ assert(!d.stage&&!d.p.gain&&!d.noForce&&!strcmp(d.p.pedals,usb));
+ d.crp=2;calibrate(&d,w,p);
+ d.p.keys[4]=33;
+ assert(wtSaveAt(guid,&d.p,0)&&wtInstall(guid,&d.p));
+ SDL_GameController *pad=SDL_GameControllerOpen(wi);
+ assert(pad&&wtPad(pad)&&!wtIndex(pi)&&wtIndex(wi));
+ assert(wtTrigger(pad,1)==0); /* brake held on first connection */
+ setAxis(p,2,-32768);assert(!wtTrigger(pad,1)&&!wtTrigger(pad,0));
+ setAxis(p,2,12000);setAxis(p,0,-32768);
+ assert(wtTrigger(pad,1)==32767&&wtTrigger(pad,0)==32767);
+ SDL_JoystickClose(p);
+ assert(SDL_JoystickDetachVirtual(pi)==0);
+ SDL_JoystickUpdate();assert(!wtTrigger(pad,0)&&!wtTrigger(pad,1));
+ wi=wtFindGuid(guid);assert(wi>=0);
+ pi=attach(pedalID,"MOZA CRP2 Pedals",0);
+ p=SDL_JoystickOpen(pi);assert(p);
+ setAxis(p,0,-32768);setAxis(p,2,12000);SDL_Delay(800);
+ assert(!wtTrigger(pad,0)&&!wtTrigger(pad,1));
+ setAxis(p,0,32767);setAxis(p,2,-32768);
+ assert(!wtTrigger(pad,0)&&!wtTrigger(pad,1));
+ setAxis(p,0,-32768);assert(wtTrigger(pad,0)==32767);
+ wtClosePedals();
+ wtProfiles(slots,&d,guid,8,wi);
+ assert(d.stage==5&&d.p.keys[4]==33&&!strcmp(d.p.pedals,usb));
+ wtChooseDevice(d.p.pedals,1,guid,"");assert(!*d.p.pedals);
+ d.stage=0;d.crp=0;calibrate(&d,w,NULL);
+ assert(wtSaveAt(guid,&d.p,1)&&wtInstall(guid,&d.p));
+ wtProfiles(slots,&d,guid,8,wi);assert(d.slot==1&&!*d.p.pedals&&d.stage==5);
+ setAxis(w,6,-32768);assert(!wtTrigger(pad,1)&&!wtTrigger(pad,0));
+ setAxis(w,6,12000);setAxis(w,4,-32768);
+ assert(wtTrigger(pad,1)==32767&&wtTrigger(pad,0)==32767);
+ wtSwitch(slots,&d,0);assert(!strcmp(d.p.pedals,usb));
+ int extra=attach(0x11,"MOZA CRP2 Pedals",0);
+ assert(wtAutoCRP()<0);
+ assert(!SDL_JoystickDetachVirtual(extra));
+ wtReport(wi,w);
+ SDL_GameControllerClose(pad);SDL_JoystickClose(p);SDL_JoystickClose(w);
+ assert(!SDL_JoystickDetachVirtual(pi));assert(!SDL_JoystickDetachVirtual(wi));
+ wtActive=0;
+ printf("PASS R12 346e:%04x and CRP2 346e:%04x, USB / base / save / hotplug\n",baseID,pedalID);
+}
+int main(void){
+ SDL_SetMainReady();SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,"1");
+ assert(!SDL_Init(SDL_INIT_GAMECONTROLLER));
+ for(int i=0;i<SDL_NumJoysticks();i++)if(wtCRP(i)||wtModel(i)==WT_R12){
+  fprintf(stderr,"Disconnect physical MOZA R12 and CRP pedals for this virtual test.\n");
+  SDL_Quit();return 2;
+ }
+ wcscpy(localRoot.path,L".");
+ assert(wtCRPKind(0x346e,1,"MOZA CRP")==1);
+ assert(wtCRPKind(0x346e,0x11,NULL)==2);
+ assert(!wtCRPKind(0x046d,1,"CRP2"));
+ simulate(6,1);simulate(0x16,0x11);
+ SDL_Quit();return 0;
+}
+"""
+
+if __name__ == '__main__':
+    src = Path(__file__).resolve().parent
+    compiler = os.environ.get('SDX_GCC') or shutil.which('gcc.exe')
+    if not compiler:
+        raise SystemExit('Set SDX_GCC to the MinGW-w64 compiler path.')
+    gcc = Path(compiler).resolve()
+    env = dict(os.environ, PATH=str(gcc.parent) + os.pathsep + os.environ['PATH'])
+    with tempfile.TemporaryDirectory(prefix='sdx-moza-') as tmp:
+        work = Path(tmp)
+        test, exe = work / 'virtual.c', work / 'virtual.exe'
+        test.write_text(source, encoding='utf-8')
+        subprocess.run([gcc, '-O2', '-Werror=implicit-function-declaration',
+                        '-I', gcc.parent.parent / 'include/SDL2', '-I', src,
+                        test, '-o', exe, '-static-libgcc', '-lSDL2', '-lgdi32',
+                        '-lshell32', '-lole32', '-lwindowscodecs', '-luuid', '-lmsimg32'],
+                       check=True, cwd=work, env=env)
+        subprocess.run([exe], check=True, cwd=work, env=env)

@@ -1378,7 +1378,7 @@ int host_window_open(const char *title)
         return 0;
     }
 
-    fprintf(stderr,"[wheel] SDX Wheel Test 06 / 0.8.0-rc5-wheel6 / requested source %d tuning %d\n",current.wheel,current.ffbTune);
+    fprintf(stderr,"[wheel] SDX Wheel Test 07 / 0.8.0-rc5-wheel7 / requested source %d tuning %d\n",current.wheel,current.ffbTune);
     wtFromLauncher();
     if(wtActive&&(wt.lever[0]||wt.gate[0]))atexit(wtCloseLever);
     if(wtActive&&*wt.pedals)atexit(wtClosePedals);

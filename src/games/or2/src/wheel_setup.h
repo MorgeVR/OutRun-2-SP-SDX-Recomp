@@ -1,7 +1,7 @@
 /* Per-device wheel setup, drawn by the existing launcher. A keyboard works
    through the whole workflow even before a controller mapping exists. */
 typedef struct {
- WTProfile p;int model,tune,line,pn,pr[WT_AXES],po[WT_AXES];wchar_t pedalName[85],leverName[85];int stage,n,origin[WT_AXES],raw[WT_AXES];
+ WTProfile p;int model,noForce,crp,tune,line,pn,pr[WT_AXES],po[WT_AXES];wchar_t pedalName[85],leverName[85];int stage,n,origin[WT_AXES],raw[WT_AXES];
  int button,conflict,gateStep,assigned[6],leverStep,leverFirst,leverConnected,slot,saved;
  const wchar_t *notice;
 } WTDraft;
@@ -15,12 +15,12 @@ static void wtReport(int selected, SDL_Joystick *js){
  if(!f)return;
  SDL_version version;SDL_GetVersion(&version);
  int count=SDL_NumJoysticks();
- fprintf(f,"SDX Wheel Test 06 / SDL %u.%u.%u / devices=%d\n",
+ fprintf(f,"SDX Wheel Test 07 / SDL %u.%u.%u / devices=%d\n",
    version.major,version.minor,version.patch,count);
  for(int i=0;i<count;i++){
    fprintf(f,"Device %d VID=%04x PID=%04x model=%d gamepad=%d%s\n",i,
     SDL_JoystickGetDeviceVendor(i),SDL_JoystickGetDeviceProduct(i),
-    wtModel(i),SDL_IsGameController(i),i==selected?" selected":wtShifter(i)?" TH8A":"");
+    wtModel(i),SDL_IsGameController(i),i==selected?" selected":wtShifter(i)?" TH8A":wtCRP(i)==2?" CRP2 pedals":wtCRP(i)?" CRP family pedals":"");
  }
  if(js)fprintf(f,"Opened: axes=%d buttons=%d hats=%d\n",
    SDL_JoystickNumAxes(js),SDL_JoystickNumButtons(js),SDL_JoystickNumHats(js));
@@ -31,7 +31,7 @@ static int wtFind(void){
  for(int i=0;i<SDL_NumJoysticks();i++)if(wtModel(i))return i;
  for(int i=0;i<SDL_NumJoysticks();i++){
    char g[33];WTProfile p;wtDeviceGuid(i,g);
-   if(!wtShifter(i)&&wtLoad(g,&p))return i;
+   if(!wtShifter(i)&&!wtCRP(i)&&wtLoad(g,&p))return i;
  }
  return -1;
 }
@@ -41,6 +41,16 @@ static void wtStart(WTDraft *d,int n){
  d->n=n<WT_AXES?n:WT_AXES;d->button=-1;
  for(int k=0;k<WT_KEYS;k++)d->p.keys[k]=-1;
 }
+/* Only new R12 slots can inherit a USB pedal suggestion. Duplicate
+   controllers, disconnected devices and saved slots need explicit input. */
+static int wtAutoCRP(void){
+ int choice=-1;
+ for(int i=0;i<SDL_NumJoysticks();i++)if(wtCRP(i)){
+  if(choice>=0)return -1;
+  choice=i;
+ }
+ return choice;
+}
 static void wtDrafts(WTDraft drafts[WT_SLOTS],WTDraft *d,const char *g,int n){
  WTBank b;wtReadBank(g,&b);
  for(int i=0;i<WT_SLOTS;i++){
@@ -49,6 +59,22 @@ static void wtDrafts(WTDraft drafts[WT_SLOTS],WTDraft *d,const char *g,int n){
    if((b.mask&(1<<i))&&wtValid(&b.slot[i],v->n)){v->p=b.slot[i];v->stage=5;}
  }
  *d=drafts[b.selected];
+}
+static void wtProfiles(WTDraft drafts[WT_SLOTS],WTDraft *d,const char *g,int n,int ix){
+ wtDrafts(drafts,d,g,n);
+ int model=wtModel(ix);if(!model)model=WT_GENERIC;
+ int pedal=model==WT_R12?wtAutoCRP():-1;
+ int exact=wtIdentify(SDL_JoystickGetDeviceVendor(ix),SDL_JoystickGetDeviceProduct(ix),NULL);
+ for(int a=0;a<WT_SLOTS;a++){
+  WTDraft *v=&drafts[a];v->model=model;
+  v->noForce=model==WT_GENERIC||(model==WT_R12&&exact!=WT_R12);
+  if(!v->stage){
+   wtDefaults(&v->p,model);
+   if(pedal>=0&&!(v->saved&(1<<a)))wtDeviceGuid(pedal,v->p.pedals);
+  }
+  if(v->noForce)v->p.gain=0;
+ }
+ *d=drafts[d->slot];
 }
 static void wtSwitch(WTDraft drafts[WT_SLOTS],WTDraft *d,int i){
  if((unsigned)i>=WT_SLOTS||i==d->slot||d->button>=0||d->leverStep||d->gateStep)return;
@@ -66,7 +92,7 @@ static void wtSwitch(WTDraft drafts[WT_SLOTS],WTDraft *d,int i){
    on launch. Devices without a known ID may be picked manually with Tab. */
 static int wtNext(int old,int role,const char *wheel,const char *other){
  for(int i=old+1;i<SDL_NumJoysticks();i++){
-   if(wtMatch(i,wheel)||wtMatch(i,other)||(!role&&wtShifter(i)))continue;
+   if(wtMatch(i,wheel)||wtMatch(i,other)||(!role&&wtShifter(i))||(role!=1&&wtCRP(i)))continue;
    SDL_Joystick *js=SDL_JoystickOpen(i);if(!js)continue;
    int ok=role==2?SDL_JoystickNumButtons(js)>=2:SDL_JoystickNumAxes(js)>0;
    SDL_JoystickClose(js);if(ok)return i;
@@ -93,7 +119,7 @@ static void wtAdjust(WTDraft *d,int dir){
  int *v[]={&p->range,&p->steerDead,&p->pedalDead,&p->spring,&p->damper};
  int step[]={5,1,1,5,5},lo[]={25,0,0,0,0},hi[]={100,15,15,100,100};
  int k=d->line;
- if(k==5){if(d->model!=WT_GENERIC)p->gain=dir>0?(p->gain==0?5:p->gain==5?10:p->gain==10?20:0):(p->gain==0?20:p->gain==20?10:p->gain==10?5:0);return;}
+ if(k==5){if(!d->noForce)p->gain=dir>0?(p->gain==0?5:p->gain==5?10:p->gain==10?20:0):(p->gain==0?20:p->gain==20?10:p->gain==10?5:0);return;}
  int x=*v[k]+dir*step[k];*v[k]=x<lo[k]?lo[k]:x>hi[k]?hi[k]:x;
 }
 static void wtTuneDraw(HDC dc,WTDraft *d){
@@ -107,7 +133,7 @@ static void wtTuneDraw(HDC dc,WTDraft *d){
    pause_fill(dc,81,y,508,36,on?GOLD:SLATE);
    label(dc,96,y+4,20,1,on?NAVY:WHITE,names[i]);
    swprintf(text,88,L"<   %d%%   >",v[i]);
-   label(dc,439,y+5,18,0,on?NAVY:ICE,i==5&&!v[i]?(d->model==WT_GENERIC?L"Unavailable":L"<   Off   >"):text);
+   label(dc,439,y+5,18,0,on?NAVY:ICE,i==5&&!v[i]?(d->noForce?L"Unavailable":L"<   Off   >"):text);
  }
  fit(dc,86,553,18,478,ICE,d->line==0?L"50% reaches full lock in half the calibrated travel.":
    d->line==5?(p->gain?L"20% max. F8 stops game FFB until restart.":L"Game FFB off. Driver spring may still be felt."):L"Use the live meters to check your changes.");
@@ -163,7 +189,7 @@ static void wtCapture(WTDraft *d){
  int ext=*p->pedals&&d->stage>=3;
  const int *raw=ext?d->pr:d->raw,*origin=ext?d->po:d->origin;
  int i=wtLargest(d,d->stage>=3?p->steer:-1);
- if(*p->pedals&&!d->pn){d->notice=L"Pedals offline. Press J to change device.";return;}
+ if(*p->pedals&&(!d->pn||(d->crp&&d->pn<2))){d->notice=L"Check USB pedals. Press J to change source.";return;}
  if(ext){
    i=-1;int max=3999;
    for(int a=0;a<d->pn;a++)if(abs(raw[a]-origin[a])>max){i=a;max=abs(raw[a]-origin[a]);}
@@ -184,6 +210,9 @@ static void wtCapture(WTDraft *d){
   if(i<0){d->notice=L"Hold the accelerator down. Press R to start over.";return;}
   p->gas=i;p->idle=origin[i];p->full=raw[i];break;
  case 4:
+  if(d->crp&&(i==p->gas||wtPedal(p,0,raw[p->gas])>1600)){
+   d->notice=L"Release throttle, then press only the brake.";return;
+  }
   if(i<0){d->notice=L"Release the gas and press the brake fully.";return;}
   p->brake=i;p->free=origin[i];p->down=raw[i];
   if(!wtValid(p,d->n)){d->notice=L"Check both pedals. Press R to recalibrate.";return;}
@@ -220,7 +249,7 @@ static void wtDraw(HDC dc,WTDraft *d,const wchar_t *deviceName){
  const wchar_t *hint[]={L"Cycle each pedal once, then release both.",L"Hold the left limit you want to use.",L"Hold the right limit you want to use.",L"Straighten up and hold full throttle.",L"Release the gas and hold full brake.",L"Try the wheel and both pedals."};
 
  wchar_t s[128];sunset_drive(dc);
- label(dc,78,40,19,0,ICE,L"S D X     /     W H E E L     T E S T     0 5");
+ label(dc,78,40,19,0,ICE,L"S D X     /     W H E E L     T E S T     0 7");
  label(dc,80,74,55,1,PINK,L"Wheel setup");label(dc,76,69,55,1,WHITE,L"Wheel setup");
  if(!deviceName){
    label(dc,78,189,34,1,GOLD,L"No preset detected");
@@ -271,7 +300,8 @@ static void wtDraw(HDC dc,WTDraft *d,const wchar_t *deviceName){
    swprintf(s,128,L"%hs    /    %02d OF 06",wtPreset(d->model)->name,stage+1);
    fit(dc,86,249,19,490,ICE,s);
    fit(dc,86,284,39,480,GOLD,steps[stage]);
-   fit(dc,86,344,19,490,WHITE,stage==5?L"Keyboard shortcuts":hint[stage]);
+   fit(dc,86,344,19,490,WHITE,stage==5?L"Keyboard shortcuts":
+     stage==4&&(d->crp||d->model==WT_R12)?L"Release gas. Hold your usual full braking pressure.":hint[stage]);
    if(stage==5){
     label(dc,86,377,21,1,GOLD,L"B    Bind buttons, paddles, coin and view");
     if(p->gain)swprintf(s,128,L"P   Player %d      F   FFB limit %d%%      T   Tune",p->seat+1,p->gain);
@@ -349,15 +379,8 @@ static int wtSetup(HDC dc,SDL_Renderer *renderer,SDL_Texture *tex,void *pixels){
      if(i>=0&&(js=SDL_JoystickOpen(i))!=NULL){
        wtDeviceGuid(i,guid);wtStart(&d,SDL_JoystickNumAxes(js));
        const char *nm=SDL_JoystickName(js);
-       if(!nm||!MultiByteToWideChar(CP_UTF8,0,nm,-1,name,128))swprintf(name,128,wtModel(i)==300?L"Thrustmaster T%dRS":L"Logitech G%d",wtModel(i));
-       wtDrafts(drafts,&d,guid,d.n);
-       int model=wtModel(i);if(!model)model=WT_GENERIC;
-       for(int a=0;a<WT_SLOTS;a++){
-         WTDraft *v=&drafts[a];v->model=model;
-         if(!v->stage)wtDefaults(&v->p,model);
-         if(model==WT_GENERIC)v->p.gain=0;
-       }
-       d=drafts[d.slot];
+       if(!nm||!MultiByteToWideChar(CP_UTF8,0,nm,-1,name,128))swprintf(name,128,L"%hs",wtPreset(wtModel(i))->name);
+       wtProfiles(drafts,&d,guid,d.n,i);
      }
      wtReport(i,js);
    }
@@ -377,7 +400,10 @@ static int wtSetup(HDC dc,SDL_Renderer *renderer,SDL_Texture *tex,void *pixels){
      }
      if(!ped&&*d.p.pedals){ped=wtOpenGuid(d.p.pedals);strcpy(lastPed,d.p.pedals);}
      d.leverConnected=lever!=NULL;wtName(lever,d.leverName);
-     if(*d.p.pedals)wtName(ped,d.pedalName);else wcscpy(d.pedalName,L"Pedals connected to wheel base");
+     d.crp=ped?wtCRPKind(SDL_JoystickGetVendor(ped),SDL_JoystickGetProduct(ped),SDL_JoystickName(ped)):0;
+     if(d.crp)wcscpy(d.pedalName,d.crp==2?L"MOZA CRP2  /  USB":L"MOZA CRP family  /  USB");
+     else if(*d.p.pedals)wtName(ped,d.pedalName);
+     else wcscpy(d.pedalName,d.model==WT_R12?L"Pedals via R12  /  J for USB":L"Pedals connected to wheel base");
      d.pn=ped?SDL_JoystickNumAxes(ped):0;if(d.pn>WT_AXES)d.pn=WT_AXES;
      for(int j=0;j<d.n;j++)d.raw[j]=SDL_JoystickGetAxis(js,j);
      for(int j=0;j<d.pn;j++)d.pr[j]=SDL_JoystickGetAxis(ped,j);
@@ -426,9 +452,9 @@ static int wtSetup(HDC dc,SDL_Renderer *renderer,SDL_Texture *tex,void *pixels){
      if(key>=SDLK_KP_1&&key<=SDLK_KP_3){wtSwitch(drafts,&d,key-SDLK_KP_1);break;}
      if(key==SDLK_r||key==SDLK_j){
        if(key==SDLK_j)wtChooseDevice(d.p.pedals,1,guid,d.p.shifter);
-       int slot=d.slot,saved=d.saved,model=d.model;
+       int slot=d.slot,saved=d.saved,model=d.model,noForce=d.noForce;
        WTProfile prev=d.p;wtStart(&d,d.n);
-       d.slot=slot;d.saved=saved;d.model=model;wtDefaults(&d.p,model);
+       d.slot=slot;d.saved=saved;d.model=model;d.noForce=noForce;wtDefaults(&d.p,model);
        if(key==SDLK_j){d.p=prev;d.p.gain=0;}
        strcpy(d.p.pedals,prev.pedals);
        break;
@@ -454,8 +480,8 @@ static int wtSetup(HDC dc,SDL_Renderer *renderer,SDL_Texture *tex,void *pixels){
      }
      if(key==SDLK_b){d.button=0;d.conflict=0;d.notice=NULL;}
      if(key==SDLK_p)d.p.seat^=1;
-     if(key==SDLK_f&&d.model==WT_GENERIC)d.notice=L"Universal mode uses steering only.";
-     if(key==SDLK_f&&d.model!=WT_GENERIC)d.p.gain=d.p.gain==0?5:d.p.gain==5?10:d.p.gain==10?20:0;
+     if(key==SDLK_f&&d.noForce)d.notice=L"Steering only. No verified FFB device ID.";
+     if(key==SDLK_f&&!d.noForce)d.p.gain=d.p.gain==0?5:d.p.gain==5?10:d.p.gain==10?20:0;
      if(accept){
        if(!SDL_JoystickGetAttached(js)||!wtPedalsOK(&d)){d.notice=L"Connect pedals or use J to recalibrate.";continue;}
        if(!wtValid(&d.p,d.n)||!wtSaveAt(guid,&d.p,d.slot)||!wtInstall(guid,&d.p)){

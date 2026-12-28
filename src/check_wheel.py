@@ -1,4 +1,4 @@
-"""Exercise Wheel Test 06 against a fake SDL device. Requires GCC and SDL2 headers.
+"""Exercise Wheel Test 07 against a fake SDL device. Requires GCC and SDL2 headers.
 Run python src/check_wheel.py with the kit's MinGW bin directory on PATH.
 No SDL library, game files, graphics driver or physical controller required.
 """
@@ -179,16 +179,22 @@ static void printTrial(int model,int gain,int mode,int range){
 }
 int main(void){
     playback();
-    int models[]={300,29,920,923},gains[]={0,5,10,20};
+    int models[]={300,29,920,923,WT_R12},gains[]={0,5,10,20};
     int terrain[]={0,GROUND_ROUGH,GROUND_KERB,GROUND_EDGE};
     assert(wtIdentify(0x044f,0xb66e,NULL)==300);
     assert(wtIdentify(0x046d,0xc266,NULL)==923);
     assert(wtIdentify(0x046d,0xc262,NULL)==920);
     assert(wtIdentify(0x046d,0xc24f,NULL)==29);
+    assert(wtIdentify(0x346e,6,NULL)==WT_R12&&wtIdentify(0x346e,0x16,NULL)==WT_R12);
+    assert(wtIdentify(0x346e,1,"MOZA CRP2")==0&&wtIdentify(0x346e,0x11,NULL)==0);
+    assert(wtIdentify(0x346e,4,NULL)==5&&wtIdentify(0x346e,5,NULL)==3&&wtIdentify(0x346e,2,NULL)==9);
+    assert(wtIdentify(0x346e,0xff,"MOZA Racing R12 V2")==WT_R12);
+    assert(wtIdentify(0x346e,0xff,"MOZA R120")==0);
+    assert(wtIdentify(0x0000,6,"R12")==0);
     int trials=0;
     int noSat[4]={0}; double maxExtra[4]={0};
-    static Request base[4][4][9][4][7][2][3][4];
-    for(int m=0;m<4;m++)for(int g=0;g<4;g++)for(int mode=0;mode<4;mode++)
+    static Request base[5][4][9][4][7][2][3][4];
+    for(int m=0;m<5;m++)for(int g=0;g<4;g++)for(int mode=0;mode<4;mode++)
     for(int speed=0;speed<=320;speed+=40)for(int t=0;t<4;t++)
     for(int slide=-45;slide<=45;slide+=15)for(int hit=0;hit<=1;hit++)
     for(int fade=0;fade<=100;fade+=50)for(int j=0;j<4;j++){
@@ -214,7 +220,7 @@ int main(void){
     for(int i=0;i<4;i++)printf("No-saturation bound, mode %d: %d / %d exceed, max +%.4f pct points\n",
                                i,noSat[i],trials/4,maxExtra[i]*.01);
     printf("model %% B lock  slope    cap    15deg  flat   rough  kerb (nominal percent)\n");
-    for(int m=0;m<4;m++)for(int g=1;g<4;g++)for(int mode=0;mode<4;mode++)
+    for(int m=0;m<5;m++)for(int g=1;g<4;g++)for(int mode=0;mode<4;mode++)
         printTrial(models[m],gains[g],mode,m==0?1080:900);
     return 0;
 }
