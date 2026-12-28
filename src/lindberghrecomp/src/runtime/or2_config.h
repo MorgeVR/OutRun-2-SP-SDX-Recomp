@@ -1,5 +1,29 @@
 /* OutRun settings. UI works on draft, commit on Apply. */
 enum { PAD_PREV=8, PAD_NEXT, PAD_COUNT };
+/* Output is independent of the physics / arcade source. The all-zero
+   encoding keeps old profiles on the Wheel Test 07 signal path. */
+enum {WT_CLASSIC,WT_ENHANCED,WT_DIRECT};
+typedef struct {int method,minimum,rotation,centre;} WTControl;
+static int wtOptionsOK(WTControl p){
+ return (unsigned)p.method<=2&&(unsigned)p.minimum<=7&&(unsigned)p.rotation<=8&&(unsigned)p.centre<=3;
+}
+static int wtPack(WTControl p){
+ return p.method|(p.minimum<<4)|(p.rotation<<8)|(p.centre<<12);
+}
+static WTControl wtUnpack(int value){
+ WTControl p={value&15,(value>>4)&15,(value>>8)&15,(value>>12)&15};
+ return (unsigned)value<=65535&&wtOptionsOK(p)?p:(WTControl){0};
+}
+static int wtDegrees(int model,WTControl p){
+ static const int degrees[]={0,180,270,360,540,720,900,1080,1440};
+ return p.rotation?degrees[p.rotation]:model==300?1080:900;
+}
+static int wtMinimum(int model,WTControl p){
+ /* Percent of the selected limit. No automatic boost on direct-drive hardware. */
+ if(p.minimum)return (p.minimum-1)*5;
+ if(model==29||model==920||model==923||model==25||model==27)return 15;
+ return model==300||model==150||model==248?5:0;
+}
 typedef struct {
  int resolution,bloom,sun,aa,af,stick,dead;
  int keys[9],pad[PAD_COUNT];
@@ -17,8 +41,9 @@ typedef struct {
  int vsync;
  int wheel; /* wheel forces: 0 physics, 1 the game's own, 2 both */
  int ffbTune; /* 0 Auto, 1 Classic, 2 Centre, 3 Road, 4 Both */
+ WTControl output;
 } ORSettings;
-enum {HOME,VIDEO,KEYS,PAD,QUIT_GAME,RELOAD,FEEDBACK,TUBE,RADIO,ARCADE,MIXER,RECORDS,COAST,ADVANCED,PERFORMANCE,DETAIL,RESCUE,LENS,TIME_TRIAL};
+enum {HOME,VIDEO,KEYS,PAD,QUIT_GAME,RELOAD,FEEDBACK,TUBE,RADIO,ARCADE,MIXER,RECORDS,COAST,ADVANCED,PERFORMANCE,DETAIL,RESCUE,LENS,TIME_TRIAL,WHEEL_LAB};
 static const int widths[]={1280,1600,1920,2560,3200,3840,2560,3440,3840,3840,5120};
 static const int heights[]={720,900,1080,1440,1800,2160,1080,1440,1600,1080,1440};
 enum {RES_COUNT=sizeof widths/sizeof *widths};
@@ -29,7 +54,7 @@ static int activeReflection;
 static const ORSettings defaults={5,10,10,1,4,0,14,
  {SDL_SCANCODE_LEFT,SDL_SCANCODE_RIGHT,SDL_SCANCODE_UP,SDL_SCANCODE_DOWN,SDL_SCANCODE_C,SDL_SCANCODE_RETURN,SDL_SCANCODE_Z,SDL_SCANCODE_X,SDL_SCANCODE_V},
  {32,33,SDL_CONTROLLER_BUTTON_BACK,SDL_CONTROLLER_BUTTON_START,SDL_CONTROLLER_BUTTON_Y,SDL_CONTROLLER_BUTTON_A,SDL_CONTROLLER_BUTTON_DPAD_UP,SDL_CONTROLLER_BUTTON_DPAD_DOWN,
-  SDL_CONTROLLER_BUTTON_LEFTSHOULDER,SDL_CONTROLLER_BUTTON_RIGHTSHOULDER},6,7,0,0,10,2, 1,2,0,1,1,100,10,0,100,100,100,{0,0,0,0},0,2,{2,2,2,2,2,1,2,2,2,2,2,2},100,{7,6,9,5,5},{0,0,0,0,0},{0,0,0},{1,6,1},100,1,0,0};
+  SDL_CONTROLLER_BUTTON_LEFTSHOULDER,SDL_CONTROLLER_BUTTON_RIGHTSHOULDER},6,7,0,0,10,2, 1,2,0,1,1,100,10,0,100,100,100,{0,0,0,0},0,2,{2,2,2,2,2,1,2,2,2,2,2,2},100,{7,6,9,5,5},{0,0,0,0,0},{0,0,0},{1,6,1},100,1,0,0,{0}};
 static void coastPreset(ORSettings *v,int p){
  static const int values[4][12]={{0,0,0,0,0,0,0,0,0,0,2,0},{1,1,1,1,0,1,1,1,1,1,2,1},{2,2,2,2,2,1,2,2,2,2,2,2},{2,2,2,2,3,1,2,3,2,2,2,2}};
  v->style=p;memcpy(v->fx,values[p],sizeof v->fx);
@@ -74,6 +99,7 @@ static char cfg[MAX_PATH+80];
 int or2_w=3840,or2_h=2160,or2_display_w=3840,or2_display_h=2160,or2_af=16;
 float or2_bloom=1,or2_sun=1;
 static int valid_settings(const ORSettings *o){
+ if(!wtOptionsOK(o->output))return 0;
  if((unsigned)o->vsync>1||(unsigned)o->ffbTune>4)return 0;
  for(int i=0;i<4;i++)if((unsigned)o->advanced[i]>3)return 0;
  for(int i=0;i<5;i++)if((unsigned)o->haptic[i]>10)return 0;
@@ -149,6 +175,12 @@ void or2_load(void){
    o.voices=o.effects; /* old mixer used the same slider for both */
    char line[160];
    while(fgets(line,sizeof line,f)){
+    if(!strncmp(line,"ffb_output=",11)){
+     size_t digits=strspn(line+11,"0123456789");
+     if(digits&&digits<=5&&!line[11+digits+strspn(line+11+digits," \t\r\n")])
+       o.output=wtUnpack(atoi(line+11));
+     continue;
+    }
     if(!strncmp(line,"ffb_tune=",9)){
      if(line[9]>='0'&&line[9]<='4'&&!line[10+strspn(line+10," \t\r\n")])o.ffbTune=line[9]-'0';
      continue;
@@ -240,6 +272,7 @@ static int commit_settings(void){
  fprintf(f,"scene_detail=%d %d %d %d %d\n",draft.detail[0],draft.detail[1],draft.detail[2],draft.detail[3],draft.detail[4]);
  fprintf(f,"drive_audio=%d %d %d %d %d %d\n",draft.voices,draft.haptic[0],draft.haptic[1],draft.haptic[2],draft.haptic[3],draft.haptic[4]);
  fprintf(f,"tyre_skid=%d\n",draft.skid);
+ fprintf(f,"ffb_output=%d\n",wtPack(draft.output));
  fprintf(f,"wheel=%d\nffb_tune=%d\n",draft.wheel,draft.ffbTune);
  fprintf(f,"frame_rate=%d\nvsync=%d\n",draft.refresh?120:60,draft.vsync);
  int ok=!ferror(f);if(fclose(f)!=0)ok=0;
@@ -250,6 +283,7 @@ static int commit_settings(void){
   for(int j=0;j<5;j++)h|=current.haptic[j]<<(8+j*4);
   InterlockedExchange(&pair->rumble,h);
   InterlockedExchange(&pair->mix,current.music|(current.motor<<7)|(current.effects<<14)|(current.voices<<21));
+  InterlockedExchange(&pair->wheelControl,wtPack(current.output));
   InterlockedExchange(&pair->tuning,0x10000|current.sensitivity|(current.ramp<<8)|(current.skid<<17)|(current.ffbTune<<24));
   LONG details=0x1000;for(int i=0;i<6;i++)details|=current.detail[i]<<(2*i);
   InterlockedExchange(&pair->camera,4096|current.lens[0]|(current.lens[1]<<4)|(current.lens[2]<<8));
@@ -264,6 +298,7 @@ static void syncDrive(void){
  if(!pair||!pair->tuning)return;
  LONG h=pair->rumble,m=pair->mix;
  if(pair->camera)for(int j=0;j<3;j++)current.lens[j]=(pair->camera>>(4*j))&15;
+ current.output=wtUnpack(pair->wheelControl);
  current.force=h&15;current.vibration=(h>>4)&15;current.wheel=(h>>28)&3;
  for(int j=0;j<5;j++)current.haptic[j]=(h>>(8+j*4))&15;
  current.music=m&127;current.motor=(m>>7)&127;current.effects=(m>>14)&127;current.voices=(m>>21)&127;

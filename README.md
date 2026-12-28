@@ -2,7 +2,29 @@
 
 An unofficial Windows x64 port for the SDX 1.003 revision. This kit ships no game executable, generated game code, graphics, audio, saves or other original game files. You supply an extracted copy of the supported game. The installer reads that copy, validates 2,063 files and creates a separate local installation.
 
-## Wheel Test 07 · MOZA R12 and CRP2
+## Wheel Test 08 · Compare three force feedback methods
+
+Install **SDX-Portable-win64-0.8.0-rc5-wheel8.zip** in a fresh folder and keep 07 for comparison. Start with **Start.exe**, supply your own game files, then press **W** in the launcher. Centre the wheel, calibrate the axes and check the pedal meters with forces off. Press **F** to cycle Off, 5%, 10% and 20%. Save with **Enter**. Keep the driver at a low setting and begin at **5%** in the game. **F8** cuts game output for the session. Stop immediately if the wheel pulls away from centre.
+
+Open **Pause → Drivers & feedback → FFB method & setup**. Select a method and **Apply settings**. Back cancels edits on this page. Old settings use Classic.
+
+| FFB method | What the game sends |
+| --- | --- |
+| Classic | The Wheel Test 07 SDL path with separate spring, damper, constant and vibration effects where supported. |
+| Enhanced | A software spring and velocity-sensitive damping through SDL constant force. Vibration uses a sine effect when available and mixes into the constant effect otherwise. Try this first if the old spring felt weak. |
+| Direct Drive | A single signed force signal including road vibration, sent through Windows DirectInput. This method can also work on gear or belt wheels. |
+
+Direct Drive requires a recognised USB ID, unambiguous device selection, calibrated X steering, one X actuator, foreground exclusive access and a finite constant effect. The app checks steering against SDL. If the driver cannot meet the requirements, check **Local/runtime.log** and select Enhanced or Classic. A fault that cuts output requires a restart. No vendor-specific TrueForce or SDK effects are used.
+
+### Adjust the wheel
+
+* **Wheel rotation** sets the full travel used to estimate steering angle. Match your driver setting. Auto assumes 1080° for a recognised T300 and 900° otherwise. The angle display includes calibration and dead zone. This setting leaves the hardware range unchanged.
+* **Minimum force** compensates for weak forces near centre. It ramps from zero and is a percentage of the selected limit. Auto uses 15% for recognised Logitech G25/G27/G29/G920/G923, 5% for T150/T248/T300 and zero otherwise. Use zero for direct drive bases.
+* **Dynamic centring** offers Normal, Light, Sport and Off. In Physics the return force builds with speed and follows counter-steer in a drift. Damping can remain when the spring is off.
+* **Road surface** controls kerbs, rough ground and road edges. **Collision** controls impacts including wall contact. With Enhanced and Direct Drive, the game estimates impact direction from a cabinet knock if available, then slide, road edge or steering. A head-on hit can vibrate without a directional pull.
+* The gold line shows the applied method, command limit and last driver status. The line below shows peak requests for the drive or test. These are command values. Only a physical test can confirm torque and direction. The driver may apply its own centring even with game forces off.
+
+### MOZA R12 and CRP2
 
 This is an experimental profile. Virtual SDL tests cover steering, pedal calibration, saved profiles and reconnects. Physical steering, brake feel and force feedback still need a hardware test.
 
@@ -13,33 +35,15 @@ This is an experimental profile. Virtual SDL tests cover steering, pedal calibra
 
 If the setup fails, include the device names and USB IDs from the wheel check and the relevant `[wheel]` lines. Developers with MinGW-w64 and SDL2 can run `python src/check_moza.py` with the physical R12 and CRP disconnected.
 
-### Compare wheel feel
-
-Start in a fresh folder with **SDX-Portable-win64-0.8.0-rc5-wheel7.zip** and keep 06 for comparison. Open **Start.exe**, install from your own game files, then press **W** in the launcher. Calibrate steering and both pedals. Check the live meters before enabling forces. **F** cycles the game limit from Off to 5%, 10% and 20%. Choose **5%** for the first comparison and press **Enter** to save. **F8** cuts game forces for this session. Stop the test if the wheel pulls the wrong way.
-
 ### A short A/B drive
 
-Choose Single Player. In **Pause → Drivers & feedback**, leave **Wheel feedback** at **Physics**. Select **Wheel tuning → Classic → Apply settings** and drive a gentle bend, then cross a road edge. Repeat that section with **Both** at the same limit. There is no need to hit a barrier. You can switch tuning during a race.
+Choose Single Player and leave **Wheel feedback** at **Physics**. Use **Test vibration** and **Test spring** in **Drivers & feedback**. Hold the rim slightly off centre for the spring. Vibration and the Classic spring last up to 150 ms. Software spring tests follow your steering for up to 600 ms. Test requests are limited to 5% or the lower game limit. A Classic spring slope can feel very light near neutral.
 
-| Wheel tuning | What to compare |
-| --- | --- |
-| Auto | Both on recognised G29, G920, G923 and T300 USB IDs. Classic otherwise. |
-| Classic | The 05 response curve with the new output guard and playback checks. |
-| Centre | A steeper return spring near the middle of the wheel. |
-| Road | Extra texture on kerbs, rough ground and road edges when there is headroom. |
-| Both | Centre and Road together. |
+Drive a gentle bend and cross a road edge. Repeat with the next **FFB method** at the same game and driver limits. **Wheel tuning** remains independent. Base, Centre, Road and Both adjust the response in Physics and Combined. Auto picks Both for recognised G29/G920/G923/T300 IDs and Base otherwise. **Wheel feedback** selects the source. Original and Combined may need a restart to initialise the cabinet boards.
 
-These choices apply to **Physics** and **Combined**. **Original** follows the cabinet commands. If the game asks for a restart after selecting Original or Combined, restart to initialise the wheel boards. The software guards apply to every mode. A driver's own spring can still be active when game forces are off.
+Report your wheel, driver version, steering range, selected method, limit, spring direction and whether the two tests and road edge were perceptible. Copy only the `[wheel]` lines from `Local/runtime.log` before the next launch. Check that the first line identifies Wheel Test 08. Keep private paths, full logs, game files and `Local` off GitHub.
 
-**Test vibration** and **Test spring** run independently of the car. Press each once, with hands on the wheel. For the spring, hold the wheel slightly off centre. Each test lasts at most 150 ms and uses a nominal amplitude or spring slope of at most 5%. The spring is a brief pull towards centre, so it can feel very light near neutral. The driver reporting playback cannot tell us how much torque you felt.
-
-### Feedback and checks
-
-Please report your wheel, driver version, steering range, selected limit and whether each test was perceptible. Mention the difference between Classic and Both in the bend and over the edge. After exiting, copy **only** the `[wheel]` lines from `Local/runtime.log` before the next launch. The first line should identify Wheel Test 07. Keep private paths, full logs, game files and `Local` off GitHub.
-
-Source 0 is Physics, 1 is Original and 2 is Combined. In a race, tuning bits 0/1/2/3 mean Classic/Centre/Road/Both. Effect IDs 0/1/2/3 mean constant force/spring/damper/vibration. The log separates board commands, the requested amplitudes after limiting and the driver's playback reports. Idle counts are observations during active requests. A confirmed restart means the driver reported playback immediately after a retry.
-
-The hardware comparisons are pending. To run the offline regression checks with GCC and SDL2 headers on Windows, use `python src/check_wheel.py`. The checks use a simulated device and require no game files.
+Hardware comparisons are pending. With MinGW-w64 and SDL2 headers on Windows, run `python src/check_wheel.py` for the mock SDL and DirectInput tests. They exercise limits, direction, driver faults, focus loss and expiry without game files or a physical wheel.
 
 ## V-Sync
 
@@ -61,7 +65,7 @@ To build the optional bridge after local installation, obtain the [NVIDIA DLSS S
 
 ## Graphics updates
 
-Wheel Test 07 includes the following graphics updates.
+Wheel Test 08 includes the following graphics updates.
 
 - **Graphics → Anti-aliasing → SMAA Ultra** uses color edges and a longer diagonal and horizontal search. It processes each frame independently before the HUD. SMAA 1x and all three TAA levels remain available. Choose **Apply settings** to save.
 - **Deluxe graphics → Enhanced water → High** keeps the stage colors and adds moving reflections and highlights.
@@ -173,7 +177,7 @@ A force feedback wheel gets forces worked out from the car: centring that grows 
 Original and Combined need a restart the first time, because the game starts its wheel boards while it boots. If that start-up fails, the game goes on with Physics. The lines beginning with `[board]` and `[wheel]` in Local/runtime.log say what happened.
 
 * Wheel setup creates a local SDL mapping after calibration. Start with the wheel centred and both pedals released. Capture each position with Enter and confirm the preview before saving. For the first test use Single Player with other controllers disconnected.
-* The wheel must offer DirectInput constant force and spring effects. Other controllers keep normal vibration.
+* Classic requires constant force and a hardware spring. Enhanced requires constant force. Other controllers keep normal vibration.
 
 Single Player and Split Screen have been exercised with virtual devices. Physical wheel testing is pending. Start with low strengths and keep your hands clear of the spokes.
 

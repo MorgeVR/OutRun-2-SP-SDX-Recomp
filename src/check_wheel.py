@@ -1,4 +1,4 @@
-"""Exercise Wheel Test 07 against a fake SDL device. Requires GCC and SDL2 headers.
+"""Exercise Wheel Test 08 against mock SDL and DirectInput devices. Requires GCC and SDL2 headers.
 Run python src/check_wheel.py with the kit's MinGW bin directory on PATH.
 No SDL library, game files, graphics driver or physical controller required.
 """
@@ -20,6 +20,8 @@ def cut(source, begin, end):
 
 
 c = r"""
+#define COBJMACROS
+#include <windows.h>
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 #include <stdio.h>
@@ -27,7 +29,8 @@ c = r"""
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
-typedef struct { int page; float level; } BoardFeel;
+typedef struct { int page; float level,knock; } BoardFeel;
+#include "or2_direct.h"
 #define fprintf(stream, ...) ((void)0)  // suppress simulated driver messages
 
 static unsigned now;
@@ -63,9 +66,15 @@ static Uint32 mockTime(void){return now;}
 #define SDL_GetError() "mock"
 #define SDL_SemPost(x) ((void)0)
 #define GetAsyncKeyState(key) (cutKey?0x8000:0)
+static SDL_GameController *g_pad[2];
+static int simulatedSteer,connected;
+#define wtPad(p) (connected)
+#define wtSteering(p) (simulatedSteer)
+#define SDL_GameControllerGetAttached(p) (connected)
 static int wtForeground(void){return foreground;}
 """
 c += cut(inputs, "enum { WT_AXES", "static int wtModel(")
+c += cut(inputs, "static int wtScale(", "static int wtPedal(")
 c += cut(config, "enum { PAD_PREV", "enum {HOME")
 c += cut(config, "static const ORSettings defaults", "static void coastPreset")
 c += cut(wheel, "enum {W_CONSTANT", "static int wtForeground")
@@ -177,7 +186,133 @@ static void printTrial(int model,int gain,int mode,int range){
         flat.coeff*.01,flat.sat*.01,flat.coeff*.01*30./range,flat.shake*.01,
         rough.shake*.01,kerb.shake*.01);
 }
+static int written,writeFail,motorStops,readStatus,stopFail;
+static HRESULT WINAPI sendDI(IDirectInputEffect *x,LPCDIEFFECT p,DWORD flags){
+ assert(flags==(DIEP_TYPESPECIFICPARAMS|DIEP_START));
+ assert(p->cbTypeSpecificParams==sizeof(DICONSTANTFORCE));
+ written=((DICONSTANTFORCE*)p->lpvTypeSpecificParams)->lMagnitude;
+ return writeFail?DIERR_INPUTLOST:DI_OK;
+}
+static HRESULT WINAPI statusDI(IDirectInputEffect*x,LPDWORD st){
+ *st=DIEGES_PLAYING;readStatus++;return DI_OK;
+}
+static HRESULT WINAPI stopDI(IDirectInputEffect*x){
+ motorStops++;if(stopFail)return DIERR_INPUTLOST;
+ written=0;return DI_OK;
+}
+static IDirectInputEffectVtbl operations={.SetParameters=sendDI,.GetEffectStatus=statusDI,.Stop=stopDI};
+static IDirectInputEffect mockDI={&operations};
+static int lost,acquires,axisValue;
+static HRESULT WINAPI pollDI(IDirectInputDevice8W *d){return lost?DIERR_INPUTLOST:DI_OK;}
+static HRESULT WINAPI acquireDI(IDirectInputDevice8W *d){acquires++;lost=0;return DI_OK;}
+static HRESULT WINAPI stateDI(IDirectInputDevice8W *d,DWORD size,LPVOID ptr){
+ assert(size==sizeof(DIJOYSTATE2));((DIJOYSTATE2*)ptr)->lX=axisValue;return DI_OK;
+}
+static IDirectInputDevice8WVtbl deviceOps={.Poll=pollDI,.Acquire=acquireDI,.GetDeviceState=stateDI};
+static IDirectInputDevice8W testDevice={&deviceOps};
+static Wheel *native(int live){
+ Wheel *w=reset(923,5,live);w->dev=NULL;w->control.method=WT_DIRECT;
+ wt.mid=0;wt.left=-32768;wt.right=32767;wt.range=100;
+ lost=axisValue=acquires=0;
+ w->native.device=&testDevice;w->native.low=-32768;w->native.high=32767;
+ w->native.effect=&mockDI;connected=1;simulatedSteer=2500;
+ written=writeFail=motorStops=readStatus=stopFail=0;
+ return w;
+}
+static void outputTests(void){
+ WTAxes axes={0};DIDEVICEOBJECTINSTANCEW axis={.dwFlags=DIDOI_FFACTUATOR,.dwOfs=DIJOFS_X,.guidType=GUID_XAxis};
+ wtDIActuator(&axis,&axes);assert(axes.count==1&&axes.x==1);
+ axis.dwOfs=DIJOFS_Y;wtDIActuator(&axis,&axes);assert(axes.count==2&&axes.x==1);
+ WTMatch m={.product=42};DIDEVICEINSTANCEW dev={0};
+ wtDIEnumerate(&dev,&m);assert(!m.matches);dev.guidProduct.Data1=42;
+ wtDIEnumerate(&dev,&m);wtDIEnumerate(&dev,&m);assert(m.matches==2);
+ WheelForces in={.spring=.55f,.saturation=.9f,.period=45};
+ Wheel *w=native(1);
+ wtMixSend(0,&in,4,.10f,now);assert(written>0&&written<=500&&w->driver==1&&readStatus==1);
+ now+=10;wtMixSend(0,&in,4,-.10f,now);assert(written<0&&written>=-500&&readStatus==1);
+ now+=101;wtMixSend(0,&in,4,.10f,now);assert(readStatus==2);
+ wtMixSend(0,&in,4,0,now);assert(!written&&motorStops==1);
+ assert(wtDIWrite(&w->native,1,5,now)&&written==-500);
+ assert(wtDIWrite(&w->native,-1,20,now)&&written==2000);
+ wtHalt(w);assert(!written);
+ assert(!wtDIWrite(&w->native,NAN,5,now)&&!wtDIWrite(&w->native,.01f,25,now));
+ writeFail=1;wtMixSend(0,&in,4,.1f,now);assert(wheelCut.value&&w->driver==-2&&!written);
+ w=native(1);wtMixSend(0,&in,4,.1f,now);stopFail=1;w->native.device=NULL;wtHalt(w);
+ assert(w->pending&&wheelCut.value);stopFail=0;wtRetryStops();assert(!written&&!w->pending);
+ w=native(1);lost=1;wtMixSend(0,&in,4,.1f,now);assert(acquires==1&&written);
+ lost=1;wtMixSend(0,&in,4,.1f,now);assert(acquires==1&&!written&&wheelCut.value);
+ w=native(1);axisValue=32767;wtMixSend(0,&in,4,-.1f,now);assert(!written&&wheelCut.value);
+ for(int cause=0;cause<5;cause++){
+  w=native(0);assert(wheelTest(0,1,6)==3&&written>0);
+  now+=100;simulatedSteer=-2500;wtWatchTest();assert(written<0&&written>=-500);
+  if(!cause)now+=500;
+  if(cause==1)cutKey=1;
+  if(cause==2)foreground=0;
+  if(cause==3)connected=0;
+  if(cause==4)wheelLive.value=1;
+  now+=10;wtWatchTest();assert(!written&&!testActive.value&&!w->testing);
+  if(cause==1)assert(wheelCut.value);
+ }
+ w=native(0);assert(wheelTest(0,0,7));now+=150;wtWatchTest();assert(!written&&!testActive.value);
+ w=reset(300,10,1);w->control.method=WT_ENHANCED;
+ wtMixSend(0,&in,4,.1f,now);assert(captured[0].constant.level>0&&!runs[1]&&!runs[2]);
+ now+=20;in.sine=.3f;wtMixSend(0,&in,4,-.1f,now);
+ assert(captured[0].constant.level<0&&captured[3].periodic.magnitude>0);
+ wheelStop();assert(!w->on[0]&&!w->on[3]);
+ w=reset(300,10,0);w->control.method=WT_ENHANCED;
+ assert(wheelTest(0,1,6));now+=600;wtWatchTest();assert(!w->testing&&!w->on[0]);
+ puts("PASS: native axis and device matching, SDL and DirectInput direction, expiry, cutoff, failure and retry");
+}
+static void softwareTests(void){
+ int count=0;int models[]={920,923,300,0,12};
+ for(int i=0;i<65536;i++){
+  WTControl o=wtUnpack(i);assert(wtOptionsOK(o));
+  if(wtPack(o)==i)count++;else assert(!wtPack(o));
+ }
+ assert(count==864&&!wtPack(wtUnpack(-1))&&!wtPack(wtUnpack(65537)));
+ assert(wtMinimum(923,(WTControl){0})==15&&wtMinimum(300,(WTControl){0})==5&&!wtMinimum(12,(WTControl){0}));
+ assert(wtDegrees(300,(WTControl){0})==1080);
+ WheelForces in={.spring=.55f,.saturation=.90f,.period=35};
+ reset(923,5,1);
+ WTControl o={.method=WT_ENHANCED};WTFilter filter={0};
+ WTMix r=wtMix(&filter,923,o,&in,15.f/450,100,100,3,.05f,0);
+ assert(r.torque<0&&r.torque>=-.05f);
+ printf("G923 synthetic 15 degrees at 5%% with spring .55: %+.3f%% command\n",r.torque*100);
+ o.minimum=1;assert(wtMix(&filter,923,o,&in,15.f/450,110,110,3,.05f,0).torque>r.torque);
+ o.centre=3;assert(!wtMix(&filter,923,o,&in,.5f,120,120,3,.05f,0).torque);
+ assert(!wtMix(&filter,923,o,&in,NAN,140,140,3,.05f,0).torque&&!filter.valid);
+ int cases=0;
+ for(int m=0;m<5;m++)for(int method=1;method<=2;method++)for(int g=5;g<=20;g*=2){
+  reset(models[m],g,1);
+  for(int j=0;j<8;j++)for(int k=0;k<9;k++)for(int l=0;l<4;l++){
+   o=(WTControl){method,j,k,l};filter=(WTFilter){0};
+   for(int a=-40;a<=40;a++){
+    float pos=a*.025f;
+    in=(WheelForces){.spring=1,.saturation=1,.centre=-pos,.constant=sin(a),.damper=1,
+       .sine=fabsf(cosf(a)),.terrain=.3f,.period=a+40};
+    Uint32 t=0xffffff00u+10*(a+40);
+    r=wtMix(&filter,models[m],o,&in,pos,t,t,3,wtLimit(),method==2);
+    assert(isfinite(r.torque)&&r.wave>=0&&fabsf(r.torque)+r.wave<=wtLimit()+.000001f);
+    if(method==2)assert(!r.wave);
+    cases++;
+   }
+  }
+ }
+ WheelFrame s={.method=1,.force=6,.vibration=7};memcpy(s.haptic,defaults.haptic,sizeof(s.haptic));
+ s.car.speed=160;memset(&feel,0,sizeof(feel));
+ float flat=raceForces(&s,1000,.01f,NULL).sine;s.car.left=GROUND_KERB;
+ assert(raceForces(&s,1010,.01f,NULL).sine>flat);s.car.left=0;
+ for(int side=-1;side<=1;side++){
+  memset(&feel,0,sizeof(feel));s.steering=.2f*side;s.car.wall=1;
+  WheelForces impact=raceForces(&s,1000,.01f,NULL);
+  if(side)assert(impact.constant*side<0);else assert(!impact.constant);
+  assert(impact.sine>flat);assert(raceForces(&s,1600,.01f,NULL).sine==flat);
+ }
+ printf("PASS: %d software mixes, %d setups, kerbs, impact direction and decay\n",cases,count);
+}
 int main(void){
+    softwareTests();
+    outputTests();
     playback();
     int models[]={300,29,920,923,WT_R12},gains[]={0,5,10,20};
     int terrain[]={0,GROUND_ROUGH,GROUND_KERB,GROUND_EDGE};
@@ -231,6 +366,6 @@ with tempfile.TemporaryDirectory(prefix="sdx-check-") as work:
     exe = Path(work) / "check.exe"
     src.write_text(c, encoding="utf-8")
     subprocess.run([os.environ.get("SDX_GCC","gcc"), "-std=c11", "-O2",
-                    "-Werror=implicit-function-declaration", "-o", exe, src, "-lm"],
+                    "-Werror=implicit-function-declaration", "-o", exe, src, "-I",runtime, "-ldinput8", "-ldxguid", "-luuid", "-lm"],
                    check=True, cwd=work)
     subprocess.run([exe], check=True, cwd=work)

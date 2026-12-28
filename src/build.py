@@ -68,7 +68,7 @@ with ThreadPoolExecutor(max_workers=min(6,os.cpu_count() or 2)) as pool:
     objects = list(pool.map(compile_unit,enumerate(sources)))
 print('Linking game',flush=True)
 subprocess.run([gcc,*link,*objects,'-o',out/'or2.exe','-Wl,--stack,268435456','-static-libgcc',
-               '-lSDL2','-lz','-lole32','-lwindowscodecs','-lglew32','-lopenal',
+               '-lSDL2','-ldinput8','-ldxguid','-lz','-lole32','-lwindowscodecs','-lglew32','-lopenal',
                '-lopengl32','-lwinpthread','-lgdi32','-luuid','-lshell32','-lcomdlg32'],check=True)
 for name in ['glew32','libgcc_s_seh-1','libopenal-1','libstdc++-6','libwinpthread-1','libz-1','SDL2']:
     shutil.copyfile(bin/(name+'.dll'),out/(name+'.dll'))
