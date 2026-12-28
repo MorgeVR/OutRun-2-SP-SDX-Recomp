@@ -15,7 +15,7 @@ static void wtReport(int selected, SDL_Joystick *js){
  if(!f)return;
  SDL_version version;SDL_GetVersion(&version);
  int count=SDL_NumJoysticks();
- fprintf(f,"SDX Wheel Test 09 / SDL %u.%u.%u / devices=%d\n",
+ fprintf(f,"SDX Wheel Test 09 T300RS / SDL %u.%u.%u / devices=%d\n",
    version.major,version.minor,version.patch,count);
  for(int i=0;i<count;i++){
    fprintf(f,"Device %d VID=%04x PID=%04x model=%d gamepad=%d%s\n",i,
@@ -79,6 +79,33 @@ static int wtSeedButtons(WTProfile *p,int ix){
  memcpy(p->keys,map,sizeof p->keys);
  return 1;
 }
+/* Optional T300RS kit. Restrict the suggested calibration to the exact
+   reported PC layout. Preview only, never save or start FFB on detection. */
+static void wtT300Preview(WTDraft *v,const char *g,int ix){
+ if(v->model!=300||v->saved||v->stage||v->noForce||v->n!=4||
+    SDL_JoystickGetDeviceVendor(ix)!=0x044f||SDL_JoystickGetDeviceProduct(ix)!=0xb66e)return;
+ char path[MAX_PATH];
+ if(!wtPath(path,g)||GetFileAttributesA(path)!=INVALID_FILE_ATTRIBUTES||GetLastError()!=ERROR_FILE_NOT_FOUND)return;
+ SDL_Joystick *js=SDL_JoystickFromInstanceID(SDL_JoystickGetDeviceInstanceID(ix));
+ if(!js||!SDL_JoystickGetAttached(js)||!wtMatch(ix,g)||SDL_JoystickNumAxes(js)!=4||
+    SDL_JoystickNumButtons(js)!=13||SDL_JoystickNumHats(js)!=1)return;
+ int shifters=0;
+ for(int i=0;i<SDL_NumJoysticks();i++){
+  if(i!=ix&&wtModel(i)==300)return;
+  if(wtShifter(i))shifters++;
+ }
+ if(shifters>1)return;
+ WTProfile p={.steer=0,.mid=0,.left=-32768,.right=32767,
+   .gas=2,.idle=32767,.full=-32768,.brake=1,.free=32767,.down=-32768,
+   .range=100,.steerDead=0,.pedalDead=4,.spring=85,.damper=80};
+ if(!wtSeedButtons(&p,ix))return;
+ /* The six gate positions use the launcher's existing TH8A auto-detection.
+    With the shifter unplugged these positions remain dormant. */
+ for(int i=0;i<6;i++)p.gate[i]=i+1;
+ if(!wtValid(&p,v->n))return;
+ v->p=p;v->stage=5;
+ v->notice=L"T300RS preset. Check pedals. FFB off. Enter saves.";
+}
 static void wtProfiles(WTDraft drafts[WT_SLOTS],WTDraft *d,const char *g,int n,int ix){
  wtDrafts(drafts,d,g,n);
  int model=wtModel(ix);if(!model)model=WT_GENERIC;
@@ -94,6 +121,7 @@ static void wtProfiles(WTDraft drafts[WT_SLOTS],WTDraft *d,const char *g,int n,i
   }
   if(v->noForce)v->p.gain=0;
  }
+ wtT300Preview(&drafts[0],g,ix);
  *d=drafts[d->slot];
 }
 static void wtCycleOutput(WTDraft *d){
@@ -279,7 +307,7 @@ static void wtDraw(HDC dc,WTDraft *d,const wchar_t *deviceName){
  const wchar_t *hint[]={L"Cycle each pedal once, then release both.",L"Hold the left limit you want to use.",L"Hold the right limit you want to use.",L"Straighten up and hold full throttle.",L"Release the gas and hold full brake.",L"Try the wheel and both pedals."};
 
  wchar_t s[128];sunset_drive(dc);
- label(dc,78,40,19,0,ICE,L"S D X     /     W H E E L     T E S T     0 8");
+ label(dc,78,40,19,0,ICE,L"S D X     /     W H E E L     T E S T     0 9     /     T 3 0 0 R S");
  label(dc,80,74,55,1,PINK,L"Wheel setup");label(dc,76,69,55,1,WHITE,L"Wheel setup");
  if(!deviceName){
    label(dc,78,189,34,1,GOLD,L"No preset detected");

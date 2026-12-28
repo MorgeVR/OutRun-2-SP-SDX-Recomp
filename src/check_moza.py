@@ -149,14 +149,94 @@ static void preset09(int vid,int pid,const char *name,int start){
  SDL_JoystickClose(js);assert(!SDL_JoystickDetachVirtual(ix));wtActive=0;
  printf("PASS button preset / remap / reload / restore %s\n",name);
 }
+static int t300Device(int pid,int axes,int buttons,int hats){
+ SDL_VirtualJoystickDesc v={0};
+ v.version=SDL_VIRTUAL_JOYSTICK_DESC_VERSION;
+ v.type=pid==0xb660?SDL_JOYSTICK_TYPE_UNKNOWN:SDL_JOYSTICK_TYPE_WHEEL;
+ v.vendor_id=0x044f;v.product_id=pid;v.naxes=axes;v.nbuttons=buttons;v.nhats=hats;
+ v.name=pid==0xb660?"TH8A USB":"T300RS PC preset";
+ int i=SDL_JoystickAttachVirtualEx(&v);assert(i>=0&&SDL_JoystickIsVirtual(i));return i;
+}
+static void key09(int key){
+ SDL_Event e;SDL_zero(e);e.type=SDL_KEYDOWN;e.key.state=SDL_PRESSED;e.key.keysym.sym=key;assert(SDL_PushEvent(&e)==1);
+}
+static void t300Tests(void){
+ WTDraft slots[WT_SLOTS],d;char g[33],path[MAX_PATH];
+ for(int i=0;i<4;i++){
+  int ix=t300Device(i==0?0xb66f:0xb66e,i==1?5:4,i==2?12:13,i==3?0:1);
+  SDL_Joystick *js=SDL_JoystickOpen(ix);assert(js);wtDeviceGuid(ix,g);
+  wtProfiles(slots,&d,g,SDL_JoystickNumAxes(js),ix);assert(!d.stage&&!d.p.gain);
+  SDL_JoystickClose(js);assert(!SDL_JoystickDetachVirtual(ix));
+ }
+ int ix=t300Device(0xb66e,4,13,1);
+ SDL_Joystick *js=SDL_JoystickOpen(ix);assert(js);wtDeviceGuid(ix,g);assert(wtPath(path,g));
+ wtProfiles(slots,&d,g,4,ix);assert(d.stage==5&&!d.p.gain&&!d.saved&&!d.slot);
+ assert(!*d.p.pedals&&!*d.p.shifter&&d.p.range==100&&!d.p.steerDead&&d.p.pedalDead==4&&d.p.spring==85&&d.p.damper==80);
+ int dup=t300Device(0xb66e,4,13,1);wtProfiles(slots,&d,g,4,ix);assert(!d.stage&&!d.p.gain);
+ assert(!SDL_JoystickDetachVirtual(dup));
+ int si=t300Device(0xb660,0,8,0);
+ SDL_Joystick *lever=wtOpenLever();assert(lever&&wtShifter(si));
+ wtProfiles(slots,&d,g,4,ix);assert(d.stage==5&&!d.p.gain&&wtPedalsOK(&d));
+ for(int i=0;i<6;i++){
+  assert(!SDL_JoystickSetVirtualButton(lever,i,1));SDL_JoystickUpdate();
+  assert(wtGateRead(lever,&d.p)==i+1);
+  assert(!SDL_JoystickSetVirtualButton(lever,i,0));SDL_JoystickUpdate();
+  assert(!wtGateRead(lever,&d.p));
+ }
+ HDC dc=CreateCompatibleDC(NULL);assert(dc);
+ HBITMAP bmp=CreateBitmap(1280,720,1,32,NULL);assert(bmp);
+ HGDIOBJ old=SelectObject(dc,bmp);
+ SDL_Surface *surface=SDL_CreateRGBSurfaceWithFormat(0,1280,720,32,SDL_PIXELFORMAT_ARGB8888);assert(surface);
+ SDL_Renderer *renderer=SDL_CreateSoftwareRenderer(surface);assert(renderer);
+ SDL_Texture *tex=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STREAMING,3840,2160);
+ void *pixels=calloc(3840*2160,4);assert(tex&&pixels);
+ /* Exercise the launcher event handler on an offscreen surface. */
+ assert(wtFind()==ix);SDL_FlushEvents(SDL_FIRSTEVENT,SDL_LASTEVENT);
+ key09(SDLK_ESCAPE);assert(!wtSetup(dc,renderer,tex,pixels));
+ assert(GetFileAttributesA(path)==INVALID_FILE_ATTRIBUTES);
+ SDL_FlushEvents(SDL_FIRSTEVENT,SDL_LASTEVENT);key09(SDLK_r);key09(SDLK_RETURN);key09(SDLK_ESCAPE);
+ assert(!wtSetup(dc,renderer,tex,pixels)&&GetFileAttributesA(path)==INVALID_FILE_ATTRIBUTES);
+ SDL_FlushEvents(SDL_FIRSTEVENT,SDL_LASTEVENT);key09(SDLK_f);key09(SDLK_RETURN);key09(SDLK_ESCAPE);
+ assert(wtSetup(dc,renderer,tex,pixels)==1&&wtActive&&wt.gain==5);
+ WTProfile p;assert(wtLoad(g,&p)&&p.gain==5&&p.gate[5]==6);
+ SDL_GameController *pad=SDL_GameControllerOpen(ix);assert(pad&&wtPad(pad));
+ const int keys[]={7,2,4,3,1,0,6,-1,-1};
+ const int mapped[]={SDL_CONTROLLER_BUTTON_START,SDL_CONTROLLER_BUTTON_A,SDL_CONTROLLER_BUTTON_B,
+  SDL_CONTROLLER_BUTTON_Y,SDL_CONTROLLER_BUTTON_DPAD_UP,SDL_CONTROLLER_BUTTON_DPAD_DOWN,SDL_CONTROLLER_BUTTON_BACK};
+ for(int i=0;i<9;i++){
+  assert(p.keys[i]==keys[i]);
+  if(keys[i]<0)continue;
+  assert(!SDL_JoystickSetVirtualButton(js,keys[i],1));SDL_GameControllerUpdate();
+  assert(SDL_GameControllerGetButton(pad,mapped[i]));
+  assert(!SDL_JoystickSetVirtualButton(js,keys[i],0));SDL_GameControllerUpdate();
+ }
+ setAxis(js,0,-32768);assert(wtSteering(pad)==-32767);
+ setAxis(js,0,32767);assert(wtSteering(pad)==32767);
+ setAxis(js,0,0);setAxis(js,1,32767);setAxis(js,2,32767);
+ assert(!wtSteering(pad)&&!wtTrigger(pad,0)&&!wtTrigger(pad,1));
+ setAxis(js,2,-32768);assert(wtTrigger(pad,0)==32767&&!wtTrigger(pad,1));
+ setAxis(js,2,32767);setAxis(js,1,-32768);assert(!wtTrigger(pad,0)&&wtTrigger(pad,1)==32767);
+ SDL_GameControllerClose(pad);
+ p.keys[0]=10;p.steerDead=3;p.gain=0;assert(wtSaveAt(g,&p,0));
+ wtProfiles(slots,&d,g,4,ix);assert(d.stage==5&&d.saved&&d.p.keys[0]==10&&d.p.steerDead==3&&!d.p.gain);
+ FILE *f=fopen(path,"w");assert(f);fputs("incomplete",f);fclose(f);
+ wtProfiles(slots,&d,g,4,ix);assert(!d.stage&&!d.p.gain);
+ free(pixels);SDL_DestroyTexture(tex);SDL_DestroyRenderer(renderer);SDL_FreeSurface(surface);
+ SelectObject(dc,old);DeleteObject(bmp);DeleteDC(dc);
+ SDL_JoystickClose(lever);SDL_JoystickClose(js);
+ assert(!SDL_JoystickDetachVirtual(si));assert(!SDL_JoystickDetachVirtual(ix));wtActive=0;
+ puts("PASS T300RS preview, cancel, recalibrate, F + Enter, 7 buttons, steering, pedals, TH8A 1-6, reload, mismatches and invalid bank");
+}
 int main(void){
  SDL_SetMainReady();SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,"1");
- assert(!SDL_Init(SDL_INIT_GAMECONTROLLER));
+ assert(!SDL_Init(SDL_INIT_VIDEO|SDL_INIT_GAMECONTROLLER));
  for(int i=0;i<SDL_NumJoysticks();i++)if(wtCRP(i)||wtModel(i)==WT_R12||wtModel(i)==WT_RS50){
   fprintf(stderr,"Disconnect physical MOZA R12, CRP pedals and RS50 for this virtual test.\n");
   SDL_Quit();return 2;
  }
  wcscpy(localRoot.path,L".");
+ if(!SDL_NumJoysticks())t300Tests();
+ else puts("SKIP T300RS full launcher test with physical devices present");
  assert(wtCRPKind(0x346e,1,"MOZA CRP")==1);
  assert(wtCRPKind(0x346e,0x11,NULL)==2);
  assert(!wtCRPKind(0x046d,1,"CRP2"));
@@ -191,5 +271,8 @@ if __name__ == '__main__':
                         '-I', gcc.parent.parent / 'include/SDL2', '-I', src,
                         test, '-o', exe, '-static-libgcc', '-lSDL2', '-lgdi32',
                         '-lshell32', '-lole32', '-lwindowscodecs', '-luuid', '-lmsimg32'],
-                       check=True, cwd=work, env=env)
-        subprocess.run([exe], check=True, cwd=work, env=env)
+                       check=True, cwd=work, env=env, timeout=60)
+        # Only the test process should see virtual devices exclusively.
+        env.update(SDL_VIDEODRIVER="dummy", SDL_JOYSTICK_HIDAPI="0", SDL_JOYSTICK_RAWINPUT="0",
+                   SDL_JOYSTICK_WGI="0", SDL_XINPUT_ENABLED="0", SDL_DIRECTINPUT_ENABLED="0")
+        subprocess.run([exe], check=True, cwd=work, env=env, timeout=15)
