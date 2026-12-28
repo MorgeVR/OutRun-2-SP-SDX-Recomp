@@ -442,4 +442,11 @@ static int hdrPresent(int w,int h,int *limit){
  return status>0&&!preparing;
 }
 
+/* EndingAS_Init allocates one colour/depth pair at full render size.
+   The scene filter samples only level zero of the colour attachment. */
+int or2_credit_target(unsigned tex){
+ if(!tex||rd32(GVA(0x8303cf4))!=22)return 0;
+ if(tex==rd32(GVA(0x8274590)))return 1;
+ return tex==rd32(GVA(0x8274594))?2:0;
+}
 int or2_stream_race(void){return split_id&&hdr.composed&&current.refresh&&inRace();}

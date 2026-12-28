@@ -2,9 +2,15 @@
 
 An unofficial Windows x64 port for the SDX 1.003 revision. This kit ships no game executable, generated game code, graphics, audio, saves or other original game files. You supply an extracted copy of the supported game. The installer reads that copy, validates 2,063 files and creates a separate local installation.
 
-## T300RS preset edition
+## RC5 Fix 1
 
-This optional Wheel Test 09 kit opens at the live input preview for a fresh Thrustmaster T300RS setup matching USB 044f:b66e, four axes, thirteen buttons and one hat. It includes the steering and pedal calibration, seven assigned wheel buttons and TH8A gears 1–6 from the setup shared in [issue #4](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp/issues/4#issuecomment-8133468689). Two radio shortcuts were unassigned in that setup. Pedals connect to the wheel base. The TH8A is optional.
+* **Offline setup** for machines where Windows cannot reach a certificate revocation server. Extract the portable ZIP on a Windows PC with working downloads and run **Prepare-Offline.cmd** (or run `Start.exe --download-tools`). After verification, copy the complete **Offline** folder next to **Start.exe** on the gaming PC. Run **Start.exe** there and select your own extracted game. Setup checks the pinned SHA-256 hashes again and skips network downloads. To resume an interrupted transfer, run the preparation step again. Move **Offline** away to return to online setup.
+* **Graphics**. Revised TAA Strong edge filtering and sun rays, plus an experimental fix for the black credits inset on AMD. See issue #1 for hardware testing.
+* **Split Screen**. If the track disappears, save both `Local/versus-p1.log` and `Local/versus-p2.log` before starting another race. Include the layout and the race timer shown when it happened.
+
+### Included T300RS preset
+
+This kit opens at the live input preview for a fresh Thrustmaster T300RS setup matching USB 044f:b66e, four axes, thirteen buttons and one hat. It includes the steering and pedal calibration, seven assigned wheel buttons and TH8A gears 1–6 from the setup shared in [issue #4](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp/issues/4#issuecomment-8133468689). Two radio shortcuts were unassigned in that setup. Pedals connect to the wheel base. The TH8A is optional.
 
 1. Extract into a fresh folder and run **Start.exe** with your own SDX 1.003 files. Leave your old installation in place.
 2. On the first wheel preview, check centre, both steering stops, accelerator and brake. **R** restarts calibration if needed. **B** edits the buttons. **Esc** cancels without saving.
@@ -12,7 +18,7 @@ This optional Wheel Test 09 kit opens at the live input preview for a fresh Thru
 
 ## Wheel Test 09 · Compare wheel feedback from the pause menu
 
-Install **SDX-Portable-win64-0.8.0-rc5-wheel9-t300rs.zip** in a fresh folder and keep 08 for comparison. Start with **Start.exe**, supply your own game files, then press **W** in the launcher. Centre the wheel, calibrate the axes and check the pedal meters with forces off. Press **F** to cycle Off, 5%, 10% and 20%. Save with **Enter**. Keep the driver at a low setting and begin at **5%** in the game. **F8** cuts game output for the session. Stop immediately if the wheel pulls away from centre.
+Install **SDX-Portable-win64-0.8.0-rc5-fix1.zip** in a fresh folder and keep 08 for comparison. Start with **Start.exe**, supply your own game files, then press **W** in the launcher. Centre the wheel, calibrate the axes and check the pedal meters with forces off. Press **F** to cycle Off, 5%, 10% and 20%. Save with **Enter**. Keep the driver at a low setting and begin at **5%** in the game. **F8** cuts game output for the session. Stop immediately if the wheel pulls away from centre.
 
 Open **Pause → Drivers & feedback → FFB method & setup**. Select a method and **Apply settings**. Back cancels edits on this page. With no saved method, recognised Logitech and Thrustmaster profiles start on **Enhanced**. Other profiles start on Classic. A saved method, including Classic, takes priority across the installation. Choosing a method leaves the launcher force limit unchanged.
 

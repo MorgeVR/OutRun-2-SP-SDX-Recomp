@@ -643,6 +643,25 @@ static int trafficScale;
 void or2_glTexImage2D(GLenum target,GLint level,GLint format,GLsizei w,GLsizei h,
                       GLint border,GLenum layout,GLenum type,const void *data)
 {
+    if(target==GL_TEXTURE_2D && !level && !border && !data &&
+       (format==GL_RGBA8||format==GL_DEPTH_STENCIL)){
+        extern int or2_credit_target(unsigned);
+        extern int or2_w,or2_h;
+        if(w==or2_w&&h==or2_h){
+            GLint id=0;glGetIntegerv(GL_TEXTURE_BINDING_2D,&id);
+            int kind=or2_credit_target((unsigned)id);
+            if((kind==1&&format==GL_RGBA8)||(kind==2&&format==GL_DEPTH_STENCIL)){
+                /* The credits render into these targets, then use the colour
+                   texture for the inset. Neither has a mip chain. */
+                if(kind==2)format=GL_DEPTH24_STENCIL8;
+                glTexParameteri(target,GL_TEXTURE_BASE_LEVEL,0);
+                glTexParameteri(target,GL_TEXTURE_MAX_LEVEL,0);
+                glTexParameteri(target,GL_TEXTURE_MIN_FILTER,kind==1?GL_LINEAR:GL_NEAREST);
+                glTexParameteri(target,GL_TEXTURE_MAG_FILTER,kind==1?GL_LINEAR:GL_NEAREST);
+                fprintf(stderr,"[credits] %s %dx%d level 0\n",kind==1?"RGBA8":"D24S8",w,h);
+            }
+        }
+    }
     if(target==GL_TEXTURE_2D && !level && !border && !data && w==1024 && h==512 &&
        (format==GL_RGBA8 || format==GL_DEPTH_STENCIL)){
         GLint unpack=0;

@@ -5,6 +5,7 @@
 !/.gitignore
 !/BUILD.md
 !/Build.cmd
+!/Prepare-Offline.cmd
 !/SetupHost.exe.config
 !/src/entry.c
 !/src/check_wheel.py

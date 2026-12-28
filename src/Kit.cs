@@ -16,7 +16,7 @@ using System.Drawing.Drawing2D;
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
 static class Kit {
- internal const string Version="0.8.0-rc5-wheel9-t300rs";
+ internal const string Version="0.8.0-rc5-fix1";
  internal static readonly string Root=AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
  internal static readonly string Data=Path.Combine(Root,"Local"), Bin=Path.Combine(Data,"win64"),
     Game=Path.Combine(Data,@"test\disk0\Jennifer"), Ini=Path.Combine(Data,"OutRun.ini"),
@@ -172,8 +172,10 @@ static class Kit {
     if(extra!=null)foreach(var pair in extra)info.EnvironmentVariables[pair.Key]=pair.Value;
     using(var proc=new Process{StartInfo=info}){
       string graphicsError=null;
-      bool missingZstd=false;
+      bool missingZstd=false,revocationOffline=false;
       proc.ErrorDataReceived+=(s,e)=>{
+        if(e.Data!=null && (e.Data.IndexOf("CRYPT_E_REVOCATION_OFFLINE",StringComparison.OrdinalIgnoreCase)>=0 ||
+           e.Data.IndexOf("0x80092013",StringComparison.OrdinalIgnoreCase)>=0))revocationOffline=true;
         if(e.Data!=null && e.Data.IndexOf("zstd",StringComparison.OrdinalIgnoreCase)>=0 &&
            e.Data.IndexOf("unable to run program",StringComparison.OrdinalIgnoreCase)>=0)missingZstd=true;
       };
@@ -185,6 +187,8 @@ static class Kit {
       if(proc.ExitCode==5&&graphicsError!=null)throw new IOException(graphicsError);
       if(proc.ExitCode==4&&args.StartsWith("Jennifer_VGA --"))
          throw new IOException("Invalid OutRun.ini. Restore settings or move the file aside. Your file was kept.");
+      if(proc.ExitCode!=0&&revocationOffline&&Path.GetFileName(file)=="curl.exe")
+         throw new IOException("Windows could not reach a certificate revocation server (0x80092013). Run Prepare-Offline.cmd on a PC with working downloads, then copy its Offline folder beside Start.exe and retry.");
       if(proc.ExitCode!=0&&missingZstd&&Path.GetFileName(file)=="tar.exe")throw new MissingZstd();
       Require(proc.ExitCode==0,Path.GetFileName(file)+" failed ("+proc.ExitCode+"). Check Local\\setup.log for details.");
     }
@@ -192,9 +196,9 @@ static class Kit {
  // Some Windows tar builds need an external zstd filter. Use a verified,
  // work-local executable only on those systems. Keep offline installs offline.
  static string PrepareZstd(string work,string cache,string tar){
-    const string name="zstd-v1.6.0-win64.zip";
-    const string sha="d1b4337932739f4dca65c9e98517d1dc6724d6f378dfff2ebb0ead81b9e6d4f2";
-    const string url="https://github.com/meta/zstd/releases/download/v1.6.0/"+name;
+    const string name=ZstdName;
+    const string sha=ZstdSha;
+    const string url=ZstdUrl;
     const string member="zstd-v1.6.0-win64/zstd.exe";
     Status("Windows tar needs Zstandard. Preparing the verified extractor.");
     if(cache!=null)Require(File.Exists(Child(InputPath(cache),name)),
@@ -207,12 +211,47 @@ static class Kit {
  static string Fetch(string work,string cache,string name,string sha,string url){
     string path=Child(work,name);
     if(cache!=null){
-      File.Copy(Child(InputPath(cache),name),path);
+      string source=Child(InputPath(cache),name);
+      Require(File.Exists(source),"Missing "+name+" in the offline folder. Run Prepare-Offline.cmd again or move Offline away to use online setup.");
+      Plain(source);File.Copy(source,path);
       File.SetAttributes(path,FileAttributes.Normal);
     }else Run(Path.Combine(Environment.SystemDirectory,"curl.exe"),
        "-q -fsSL --proto =https --proto-redir =https --max-time 300 --retry 2 -o "+Q(path)+" "+Q(url),work);
     Require(Hash(path)==sha,"Package verification failed. Get a fresh copy of "+name);
     return path;
+ }
+ const string ZstdName="zstd-v1.6.0-win64.zip";
+ const string ZstdSha="d1b4337932739f4dca65c9e98517d1dc6724d6f378dfff2ebb0ead81b9e6d4f2";
+ const string ZstdUrl="https://github.com/meta/zstd/releases/download/v1.6.0/"+ZstdName;
+ const string RepoUrl="https://repo.msys2.org/mingw/mingw64/";
+ internal static readonly string Offline=Path.Combine(Root,"Offline");
+ static void CachePackage(string work,string name,string sha,string url){
+    string dest=Child(Offline,name);
+    Plain(dest);
+    if(File.Exists(dest)){
+       Require(Hash(dest)==sha,"Wrong checksum. Move "+name+" out of Offline and retry.");
+       return;
+    }
+    Console.WriteLine("Downloading "+name);
+    string file=Fetch(work,null,name,sha,url);
+    File.Move(file,dest);
+ }
+ internal static void PrepareOffline(){
+    Plain(Offline);Directory.CreateDirectory(Offline);
+    string work=Path.Combine(Data,"fetch-"+Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(work);
+    try{
+       foreach(string row in File.ReadAllLines(Path.Combine(Root,"packages.lock"))){
+         var col=row.Split(' ');string name=col[1];
+         Require(name.All(c=>Char.IsLetterOrDigit(c)||"._+-".Contains(c)),"Invalid package name.");
+         CachePackage(work,name,col[0],RepoUrl+name);
+       }
+       CachePackage(work,ZstdName,ZstdSha,ZstdUrl);
+       Report("Offline package set verified.");
+    }finally{
+       foreach(string file in Directory.GetFiles(work))File.Delete(file);
+       Directory.Delete(work);
+    }
  }
  static void Tools(string work,string cache){
     string tar=Path.Combine(Environment.SystemDirectory,"tar.exe"),zstd=null;
@@ -220,7 +259,7 @@ static class Kit {
       var col=row.Split(' ');string name=col[1];
       Require(name.All(c=>Char.IsLetterOrDigit(c)||"._+-".Contains(c)),"Invalid package name.");
       Status("Preparing "+name.Substring(17).Split('-')[0]);
-      string path=Fetch(work,cache,name,col[0],"https://repo.msys2.org/mingw/mingw64/"+name);
+      string path=Fetch(work,cache,name,col[0],RepoUrl+name);
       if(zstd==null){
         try{Run(tar,"-xf "+Q(path)+" mingw64",work);}
         catch(MissingZstd){zstd=PrepareZstd(work,cache,tar);}
@@ -316,6 +355,9 @@ static class Kit {
     }
  }
  internal static void Install(string input,string cache,int screen,int style,int res,int hz){
+    if(cache==null&&Directory.Exists(Offline)){
+      Plain(Offline);cache=Offline;Report("Using Offline beside Start.exe. Downloads disabled.");
+    }
     CheckRoot();bool upgrade=File.Exists(Path.Combine(Game,"Jennifer_VGA"));
     string source=String.IsNullOrWhiteSpace(input)&&upgrade?Game:Find(input);
     Require(new DriveInfo(Path.GetPathRoot(RealDir(Root))).AvailableFreeSpace>3200000000L,"Allow at least 3.2 GB free for setup.");
@@ -368,6 +410,7 @@ static class Start {
      if(args.Length==0&&Kit.Ready&&(Control.ModifierKeys&Keys.Shift)==0){Launch();return 0;}
      if(args.Length==0||args[0]=="--setup"){Application.Run(new Setup());return 0;}
      switch(args[0]){
+      case "--download-tools": Kit.PrepareOffline();break;
       case "--install": Kit.Install(args[1],args.Length>2?args[2]:null,0,2,2,60);break;
       case "--upgrade": Kit.Install(null,args.Length>1?args[1]:null,Kit.Number(Kit.Monitor,0),-1,-1,-1);break;
       case "--graphics": Kit.Graphics();Console.WriteLine("Graphics check passed.");break;

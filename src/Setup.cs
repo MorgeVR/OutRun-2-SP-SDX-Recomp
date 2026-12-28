@@ -144,6 +144,7 @@ sealed class Setup:Form {
   Kit.Status=msg=>{if(IsHandleCreated&&!IsDisposed)BeginInvoke(new Action(()=>status.Text=msg));};
   UpdateButtons();
   status.Text=Kit.Issue().Length>0?Kit.Issue():Kit.Ready?"Ready. Run benchmark to test the selected settings during a short automatic drive.":
+    Directory.Exists(Kit.Offline)?"Offline setup. Packages beside Start.exe will be verified before installation.":
     "Setup downloads verified tools from MSYS2 (about 117 MB). Allow 3.2 GB free. The first local build takes several minutes.";
  }
  void UpdateButtons(){
