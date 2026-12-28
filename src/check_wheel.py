@@ -1,0 +1,230 @@
+"""Exercise Wheel Test 06 against a fake SDL device. Requires GCC and SDL2 headers.
+Run python src/check_wheel.py with the kit's MinGW bin directory on PATH.
+No SDL library, game files, graphics driver or physical controller required.
+"""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parent
+runtime = root / 'lindberghrecomp/src/runtime'
+wheel = (runtime / 'or2_wheel.h').read_text(encoding='utf-8')
+inputs = (root / 'wheel_input.h').read_text(encoding='utf-8')
+config = (runtime / 'or2_config.h').read_text(encoding='utf-8')
+
+
+def cut(source, begin, end):
+    start = source.index(begin)
+    return source[start:source.index(end, start)] + '\n'
+
+
+c = r"""
+#define SDL_MAIN_HANDLED
+#include <SDL2/SDL.h>
+#include <stdio.h>
+#include <assert.h>
+#include <math.h>
+#include <string.h>
+#include <stdlib.h>
+typedef struct { int page; float level; } BoardFeel;
+#define fprintf(stream, ...) ((void)0)  // suppress simulated driver messages
+
+static unsigned now;
+static int foreground,cutKey,failRun,failUpdate,failStop,stops,status[4],runs[4],dropOnUpdate;
+static SDL_HapticEffect captured[4];
+static int writeFlag(SDL_atomic_t *a,int v){int old=a->value;a->value=v;return old;}
+static int writeUpdate(int i,const SDL_HapticEffect *e){
+ if(failUpdate)return -1;
+ if(dropOnUpdate)status[i]=0;
+ captured[i]=*e;
+ return 0;
+}
+static int startEffect(int i){
+ if(failRun)return -1;
+ ++runs[i];status[i]=1;return 0;
+}
+static int stopEffect(int i){
+ ++stops;
+ if(failStop)return -1;
+ status[i]=0;return 0;
+}
+#define SDL_LockJoysticks() ((void)0)
+#define SDL_UnlockJoysticks() ((void)0)
+#define SDL_AtomicGet(x) ((x)->value)
+#define SDL_AtomicSet(x,v) writeFlag((x),(v))
+static Uint32 mockTime(void){return now;}
+#define SDL_GetTicks() mockTime()
+#define SDL_HapticUpdateEffect(d,i,e) writeUpdate(i,e)
+#define SDL_HapticRunEffect(d,i,k) startEffect(i)
+#define SDL_HapticStopEffect(d,i) stopEffect(i)
+#define SDL_HapticStopAll(d) (failStop?-1:0)
+#define SDL_HapticGetEffectStatus(d,i) status[i]
+#define SDL_GetError() "mock"
+#define SDL_SemPost(x) ((void)0)
+#define GetAsyncKeyState(key) (cutKey?0x8000:0)
+static int wtForeground(void){return foreground;}
+"""
+c += cut(inputs, "enum { WT_AXES", "static int wtModel(")
+c += cut(config, "enum { PAD_PREV", "enum {HOME")
+c += cut(config, "static const ORSettings defaults", "static void coastPreset")
+c += cut(wheel, "enum {W_CONSTANT", "static int wtForeground")
+c += cut(wheel, "static int wtPower(", "static void wheelClose")
+c += cut(wheel, "static int wheelUseX(", "static void wheelOpen(")
+c += cut(wheel, "static void wtHalt(Wheel *w){", "static WheelForces menuForces(")
+c += r"""
+static Wheel *reset(int model,int gain,int live){
+ memset(wheels,0,sizeof wheels);
+ memset(captured,0,sizeof captured);
+ memset(runs,0,sizeof runs);
+ memset(status,0,sizeof status);
+ Wheel *w=&wheels[0];
+ w->model=model;w->status=1;
+ w->dev=(SDL_Haptic*)(void*)w;
+ for(int i=0;i<4;i++){w->id[i]=i;w->sent[i].constant.length=150;}
+ wtDefaults(&wt, model);wt.gain=gain;
+ foreground=1;cutKey=failRun=failUpdate=failStop=stops=dropOnUpdate=0;
+ now=1000;wheelLive.value=live;wheelCut.value=testActive.value=0;
+ return w;
+}
+static void playback(void){
+ assert(wheelTune(923,0)==3&&wheelTune(920,0)==3&&wheelTune(29,0)==3&&wheelTune(300,0)==3);
+ assert(!wheelTune(0,0)&&!wheelTune(WT_GENERIC,0)&&!wheelTune(923,1));
+ assert(wheelUseX(0x046d,0xc266,1)&&!wheelUseX(0x046d,0xc266,2));
+ Wheel *w=reset(923,5,1);
+ SDL_HapticEffect e=w->sent[1];
+ e.condition.right_coeff[0]=50;
+ wheelSet(w,1,&e,1);
+ assert(runs[1]==1&&w->on[1]);
+ now+=10;dropOnUpdate=1;e.condition.right_coeff[0]++;
+ wheelSet(w,1,&e,1);
+ assert(runs[1]==2&&w->idle[1]==1&&w->recovered[1]==1);
+ status[1]=0;now+=25;wheelSet(w,1,&e,1);
+ assert(runs[1]==3&&w->idle[1]==2&&w->recovered[1]==2);
+ status[1]=-1;now+=25;wheelSet(w,1,&e,1);
+ assert(runs[1]==3&&w->unknown[1]==1);
+ w->status=0;now+=40;wheelSet(w,1,&e,1);assert(runs[1]==4);
+ foreground=0;now+=65;wheelSet(w,1,&e,1);assert(!w->on[1]&&runs[1]==4);
+ foreground=1;failUpdate=1;e.condition.right_coeff[0]++;
+ wheelSet(w,1,&e,1);assert(!w->on[1]&&wheelCut.value);
+ w=reset(300,5,1);failRun=1;wheelSet(w,1,&e,1);
+ assert(!w->on[1]&&wheelCut.value);
+ w=reset(300,5,1);wheelSet(w,1,&e,1);failStop=1;wheelStop();
+ assert(w->pending&&wheelCut.value&&w->on[1]);
+ failStop=0;wtRetryStops();assert(!w->pending&&!w->on[1]&&wheelCut.value);
+ for(int spring=0;spring<2;spring++){
+  int i=spring?1:3;
+  for(int gain=0;gain<=20;gain+=5)for(int strength=0;strength<=10;strength++){
+   w=reset(300,gain,0);
+   int sent=wheelTest(0,spring,strength);
+   if(!gain||!strength){assert(!sent&&!runs[i]);continue;}
+   assert(sent==3&&runs[i]==1&&captured[i].constant.length==150);
+   int power=spring?captured[i].condition.right_coeff[0]:captured[i].periodic.magnitude;
+   assert(power>0&&power<=1638);
+   if(!spring&&strength==7)assert(power==1638);
+   now+=151;wtWatchTest();assert(!w->on[i]&&!w->testing&&!testActive.value);
+  }
+  w=reset(300,5,0);assert(wheelTest(0,spring,7)==3);
+  cutKey=1;wtWatchTest();assert(wheelCut.value&&!w->on[i]&&!wheelTest(0,spring,7));
+  w=reset(300,5,0);assert(wheelTest(0,spring,7)==3);
+  foreground=0;wtWatchTest();assert(!w->on[i]&&!wheelTest(0,spring,7));
+  w=reset(300,5,1);assert(!wheelTest(0,spring,7));
+  w=reset(300,5,0);w->id[i]=-1;assert(!wheelTest(0,spring,7));
+ }
+ puts("PASS: status recovery, expiry, missing device effects, focus, cut, failures and test limits");
+}
+// Convert the positive SDL magnitude to nominal DirectInput units as SDL 2.32.10 does.
+static int di(int v){assert(abs(v)<=32767);return v*10000/32767;}
+typedef struct {int push,coeff,sat,damping,shake,centre,period;} Request;
+static Request run(int model,int gain,int mode,int force,int vibration,int speed,int terrain,float slide,int hit,int fade){
+    Wheel *w=reset(model,gain,1);
+    WheelFrame s={.race=1,.force=force,.vibration=vibration};
+    memcpy(s.haptic, defaults.haptic, sizeof(s.haptic));
+    s.car=(WheelCar){.speed=speed,.gear=2,.slide=slide,.left=terrain,.right=terrain,.crash=hit?9:0};
+    memset(&feel,0,sizeof(feel));
+    feel.seed=0x9e3779b9u;feel.gear=2;feel.slide=feel.lastSlide=slide;
+    WheelForces f=raceForces(&s,1000,.01f,NULL);
+    // Same channel clamps and entry fade as wheelStep, with a controlled fade input.
+    float scale=fade*.01f;
+    f.constant=fminf(1,fmaxf(-1,f.constant))*scale;
+    f.spring=unit(f.spring)*scale;f.saturation=unit(f.saturation)*scale;
+    f.damper=unit(f.damper)*scale;f.sine=unit(f.sine)*scale;
+    memset(captured,0,sizeof(captured));
+    wheelSend(0,&f,mode+1);
+    Request out={
+        abs(di(captured[0].constant.level)),
+        di(captured[1].condition.right_coeff[0]),
+        di(captured[1].condition.right_sat[0]/2),
+        di(captured[2].condition.right_coeff[0]),
+        abs(di(captured[3].periodic.magnitude)),
+        di(captured[1].condition.center[0]),captured[3].periodic.period
+    };
+    assert(out.push+out.sat+out.damping+out.shake<=gain*100);
+    assert(captured[1].condition.right_coeff[0]==captured[1].condition.left_coeff[0]);
+    assert(captured[1].condition.right_sat[0]==captured[1].condition.left_sat[0]);
+    if(!gain||!fade)assert(!w->on[0]&&!w->on[1]&&!w->on[2]&&!w->on[3]);
+    if(!force)assert(!out.coeff&&!out.damping);
+    if(!vibration)assert(!out.shake&&!out.push);
+    assert(out.coeff*(1.+abs(out.centre)/10000.)<=out.sat+1e-8);
+    return out;
+}
+static void printTrial(int model,int gain,int mode,int range){
+    int f=defaults.force,v=defaults.vibration;
+    Request flat=run(model,gain,mode,f,v,160,0,0,0,100);
+    Request rough=run(model,gain,mode,f,v,160,GROUND_ROUGH,0,0,100);
+    Request kerb=run(model,gain,mode,f,v,160,GROUND_KERB,0,0,100);
+    printf("%4d %2d %d %4d %6.2f %6.2f %7.3f %6.2f %6.2f %6.2f\n",model,gain,mode,range,
+        flat.coeff*.01,flat.sat*.01,flat.coeff*.01*30./range,flat.shake*.01,
+        rough.shake*.01,kerb.shake*.01);
+}
+int main(void){
+    playback();
+    int models[]={300,29,920,923},gains[]={0,5,10,20};
+    int terrain[]={0,GROUND_ROUGH,GROUND_KERB,GROUND_EDGE};
+    assert(wtIdentify(0x044f,0xb66e,NULL)==300);
+    assert(wtIdentify(0x046d,0xc266,NULL)==923);
+    assert(wtIdentify(0x046d,0xc262,NULL)==920);
+    assert(wtIdentify(0x046d,0xc24f,NULL)==29);
+    int trials=0;
+    int noSat[4]={0}; double maxExtra[4]={0};
+    static Request base[4][4][9][4][7][2][3][4];
+    for(int m=0;m<4;m++)for(int g=0;g<4;g++)for(int mode=0;mode<4;mode++)
+    for(int speed=0;speed<=320;speed+=40)for(int t=0;t<4;t++)
+    for(int slide=-45;slide<=45;slide+=15)for(int hit=0;hit<=1;hit++)
+    for(int fade=0;fade<=100;fade+=50)for(int j=0;j<4;j++){
+        Request v=run(models[m],gains[g],mode,j==0?0:j==1?10:defaults.force,
+            j==2?0:j==1?10:defaults.vibration,speed,terrain[t],slide,hit,fade);
+        Request *b=&base[m][g][speed/40][t][(slide+45)/15][hit][fade/50][j];
+        if(!mode)*b=v;
+        if(mode){
+            assert(v.push==b->push && v.damping==b->damping);
+            if(!t||hit)assert(v.shake==b->shake);
+            assert(v.shake>=b->shake && v.sat<=b->sat);
+            assert(v.centre==b->centre);
+        }
+        // Upper-bound scenario only: full excursion away from the drift
+        // centre on a hypothetical driver ignoring condition saturation.
+        double envelope=v.push+v.damping+v.shake+v.coeff*(1.+abs(v.centre)/10000.);
+        double extra=envelope-gains[g]*100.;
+        if(extra>1.e-8){++noSat[mode];if(extra>maxExtra[mode])maxExtra[mode]=extra;}
+        assert(extra<=1.e-8);
+        ++trials;
+    }
+    printf("Passed %d combinations. Profile 0 = Classic, 1 = spring, 2 = road, 3 = both.\n",trials);
+    for(int i=0;i<4;i++)printf("No-saturation bound, mode %d: %d / %d exceed, max +%.4f pct points\n",
+                               i,noSat[i],trials/4,maxExtra[i]*.01);
+    printf("model %% B lock  slope    cap    15deg  flat   rough  kerb (nominal percent)\n");
+    for(int m=0;m<4;m++)for(int g=1;g<4;g++)for(int mode=0;mode<4;mode++)
+        printTrial(models[m],gains[g],mode,m==0?1080:900);
+    return 0;
+}
+"""
+
+with tempfile.TemporaryDirectory(prefix="sdx-check-") as work:
+    src = Path(work) / "check.c"
+    exe = Path(work) / "check.exe"
+    src.write_text(c, encoding="utf-8")
+    subprocess.run([os.environ.get("SDX_GCC","gcc"), "-std=c11", "-O2",
+                    "-Werror=implicit-function-declaration", "-o", exe, src, "-lm"],
+                   check=True, cwd=work)
+    subprocess.run([exe], check=True, cwd=work)

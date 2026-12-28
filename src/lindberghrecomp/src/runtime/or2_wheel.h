@@ -33,16 +33,19 @@ typedef struct {
  SDL_Haptic *dev;
  int id[W_COUNT],on[W_COUNT],pending;
  Uint32 asked[W_COUNT];
- int logged[W_COUNT],status,playing,idleReported[W_COUNT];
+ int logged[W_COUNT],status,playing,model;
+ unsigned idle[W_COUNT],recovered[W_COUNT],unknown[W_COUNT],checks[W_COUNT];
+ int testing;
+ Uint32 testAt;
  Uint32 checked[W_COUNT],reportAt;
  float peak[W_COUNT];
  SDL_HapticEffect sent[W_COUNT];
 } Wheel;
 static Wheel wheels[2];
 /* Constant: + pushes right. Centre: -1 left .. 1 right. The rest: 0..1. */
-typedef struct {float constant,spring,saturation,centre,damper,sine,period;} WheelForces;
+typedef struct {float constant,spring,saturation,centre,damper,sine,period,terrain;} WheelForces;
 /* Cleared before the forces stop, checked before each send. */
-static SDL_atomic_t wheelLive,wheelCut;
+static SDL_atomic_t wheelLive,wheelCut,testActive;
 static int wtForeground(void){
  DWORD id=0;HWND front=GetForegroundWindow();
  if(!front||IsIconic(front))return 0;
@@ -105,6 +108,7 @@ static void wheelOpen(int slot){
  }
  Wheel *w=&wheels[slot];
  SDL_LockJoysticks();
+ w->model=wtIdentify(SDL_JoystickGetVendor(joy),SDL_JoystickGetProduct(joy),NULL);
  w->status=!!(can&SDL_HAPTIC_STATUS);
  int useX=wheelUseX(SDL_JoystickGetVendor(joy),SDL_JoystickGetProduct(joy),axes);
  fprintf(stderr,"[wheel] direction %s, status queries %s\n",useX?"single X":"steering",w->status?"yes":"no");
@@ -143,6 +147,7 @@ static int wheelReady(int slot){return wheels[slot].dev!=NULL;}
    if the process exits, hangs, loses the device or cannot send another stop. */
 static void wtHalt(Wheel *w){
  if(!w->dev)return;
+ w->testing=0;
  int bad=0;
  for(int k=0;k<W_COUNT;k++)if(w->on[k]){
    if(!SDL_HapticStopEffect(w->dev,w->id[k]))w->on[k]=0;
@@ -156,6 +161,21 @@ static void wheelRelease(int slot){
  SDL_LockJoysticks();wtHalt(&wheels[slot]);SDL_UnlockJoysticks();
 }
 static void wheelStop(void){SDL_AtomicSet(&wheelLive,0);wheelRelease(0);wheelRelease(1);}
+/* The menu suspends race output. Keep watching F8 and focus during
+   its isolated finite test without publishing a race snapshot. */
+static void wtWatchTest(void){
+ SDL_LockJoysticks();
+ int active=0;
+ for(int k=0;k<2;k++){
+  Wheel *w=&wheels[k];
+  if(w->testing){
+   if(!wtPower()||SDL_GetTicks()-w->testAt>=150)wtHalt(w);
+   else active=1;
+  }
+ }
+ SDL_AtomicSet(&testActive,active);
+ SDL_UnlockJoysticks();
+}
 static void wtRetryStops(void){
  SDL_LockJoysticks();
  for(int k=0;k<2;k++)if(wheels[k].pending)wtHalt(&wheels[k]);
@@ -179,24 +199,32 @@ static void wheelSet(Wheel *w,int i,const SDL_HapticEffect *e,int wanted){
  Uint32 now=SDL_GetTicks();
  int refresh=!w->on[i]||now-w->asked[i]>=65;
  int changed=memcmp(e,&w->sent[i],sizeof *e)!=0;
- /* Some drivers accept changes yet stop a playing effect. Check the
-    live state at most every 25 ms. Keep the 150 ms expiry, even without
-    status support. No rearming while paused, after F8 or without focus. */
- int check=w->status&&!refresh&&now-w->checked[i]>=25;
+ /* The G923 can drop a playing effect during an update. Read back
+    immediately on this family. Poll steady effects at 25 ms and renew
+    before expiry even when the driver cannot answer status queries. */
+ int check=w->status&&!refresh&&(now-w->checked[i]>=25||
+             (changed&&(w->model==920||w->model==923)));
  if(!refresh&&!changed&&!check)return;
  int failed=changed&&SDL_HapticUpdateEffect(w->dev,w->id[i],(SDL_HapticEffect*)e)<0;
+ int dropped=0;
  if(!failed&&check){
    w->checked[i]=now;
    int state=wheelStatus(w,i);
+   w->checks[i]++;
    if(state>0)w->playing=1;
-   if(!state){
-    if(!w->idleReported[i])fprintf(stderr,"[wheel] effect %d idle during active request, refreshing\n",i);
-    w->idleReported[i]=1;refresh=1;
+   else if(state<0)w->unknown[i]++;
+   else{
+    if(!w->idle[i])fprintf(stderr,"[wheel] effect %d idle %u ms since run, changed %d\n",i,now-w->asked[i],changed);
+    w->idle[i]++;
+    /* Don't flood drivers that always report idle. Never spin on a retry. */
+    if(now-w->asked[i]>=10)dropped=refresh=1;
+    else w->checked[i]=now-15; /* poll again in 10 ms */
    }
  }
  if(!failed&&refresh){
   if(!SDL_AtomicGet(&wheelLive)||!wtPower()){wtHalt(w);return;}
   failed=SDL_HapticRunEffect(w->dev,w->id[i],1)<0;
+  if(!failed&&dropped&&wheelStatus(w,i)>0)w->recovered[i]++;
  }
  if(failed){
    fprintf(stderr,"[wheel] driver rejected effect %d, output disabled: %s\n",i,SDL_GetError());
@@ -211,7 +239,12 @@ static void wheelSet(Wheel *w,int i,const SDL_HapticEffect *e,int wanted){
  w->sent[i]=*e;
  if(refresh){w->on[i]=1;w->checked[i]=w->asked[i]=now;}
 }
-static void wheelSend(int slot,const WheelForces *f){
+/* Mode bits for car physics only. Preserve the cabinet and menu curves. */
+static int wheelTune(int model,int setting){
+ if(setting>=1&&setting<=4)return setting-1;
+ return model==29||model==920||model==923||model==300?3:0;
+}
+static void wheelSend(int slot,const WheelForces *f,int setting){
  Wheel *w=&wheels[slot];
  SDL_LockJoysticks();
  if(w->dev&&SDL_AtomicGet(&wheelLive)&&wtPower()&&!w->pending){
@@ -224,6 +257,24 @@ static void wheelSend(int slot,const WheelForces *f){
   float k=limit/fmaxf(1.f,sum);
   limited.constant*=k;limited.spring*=k;limited.saturation*=k;
   limited.damper*=k;limited.sine*=k;f=&limited;
+  int tune=wheelTune(w->model,setting);
+  /* Road vibration can borrow only unused capacity. Preserve the
+     original push, damping and impact envelope, even while drifting. */
+  float travel=1.f+fabsf(limited.centre);
+  if((tune&2)&&limited.terrain>0){
+   float used=fabsf(limited.constant)+limited.saturation+limited.damper+limited.sine;
+   float spare=fmaxf(0,limit-used);
+   float reserve=fmaxf(0,limited.saturation-limited.spring*travel);
+   float bonus=fminf(spare+reserve,limited.sine*(1-unit(limited.terrain)));
+   limited.sine+=bonus;
+   limited.saturation-=fmaxf(0,bonus-spare);
+  }
+  /* A driver may ignore condition saturation. Bound the slope itself
+     at full travel, allowing for SDL and DirectInput quantisation. */
+  if(limited.spring>0){
+   float safe=fmaxf(0.f,limited.saturation-1.f/32767.f-1.f/10000.f)/travel;
+   limited.spring=(tune&1)?safe:fminf(safe,limited.spring);
+  }
   SDL_HapticEffect e=w->sent[W_CONSTANT];
   /* SDL's steering axis: a positive level pushes to the left. */
   e.constant.level=(Sint16)-level(f->constant);
@@ -243,35 +294,54 @@ static void wheelSend(int slot,const WheelForces *f){
   wheelSet(w,W_SINE,&e,e.periodic.magnitude!=0);
   /* Report the bounded request, separately from raw physics and device
      status. A driver accepting an effect does not establish motor torque. */
-  float a[]={fabsf(f->constant),f->saturation,f->damper,f->sine};
+  float a[]={fabsf(f->constant),f->spring,f->damper,f->sine};
   for(int j=0;j<W_COUNT;j++)if(w->id[j]>=0)w->peak[j]=fmaxf(w->peak[j],a[j]);
   Uint32 now=SDL_GetTicks();
   if(!w->reportAt)w->reportAt=now;
   if(now-w->reportAt>=5000){
-   fprintf(stderr,"[wheel] bounded request peaks %% push %.2f spring cap %.2f damping %.2f shake %.2f\n",
-       100*w->peak[0],100*w->peak[1],100*w->peak[2],100*w->peak[3]);
+   fprintf(stderr,"[wheel] model %d tune bits %d / bounded peaks %% push %.2f spring slope %.2f damping %.2f shake %.2f\n",
+       w->model,tune,100*w->peak[0],100*w->peak[1],100*w->peak[2],100*w->peak[3]);
+   for(int j=0;j<W_COUNT;j++)if(w->checks[j]){
+    fprintf(stderr,"[wheel] effect %d checks %u idle %u confirmed restarts %u unknown %u\n",
+      j,w->checks[j],w->idle[j],w->recovered[j],w->unknown[j]);
+    w->checks[j]=w->idle[j]=w->recovered[j]=w->unknown[j]=0;
+   }
    memset(w->peak,0,sizeof w->peak);w->reportAt=now;
   }
  }
  SDL_UnlockJoysticks();
 }
-/* The menu's test: a short shake at the drafted vibration strength. */
-static int wheelTest(int slot,float strength){
- Wheel *w=&wheels[slot];int ok=0;
+/* One finite effect on an explicit press. No sustained torque test. */
+static SDL_sem *wheelWake;
+static int wheelTest(int slot,int spring,int strength){
+ Wheel *w=&wheels[slot];int ok=0,i=spring?W_SPRING:W_SINE;
  SDL_LockJoysticks();
- if(w->dev&&!w->pending&&w->id[W_SINE]>=0&&wtPower()&&strength>0){
-  SDL_HapticEffect e=w->sent[W_SINE];
-  e.periodic.magnitude=(Sint16)level(fminf(.05f,wt.gain*.01f)*unit(strength*2.5f));e.periodic.period=40;e.periodic.length=120;
-  ok=!SDL_HapticUpdateEffect(w->dev,w->id[W_SINE],&e)&&!SDL_HapticRunEffect(w->dev,w->id[W_SINE],1);
-  int playing=ok?wheelStatus(w,W_SINE):-1;
-  fprintf(stderr,"[wheel] test pulse %.2f%%, command %s, driver status %d\n",
-    100.f*e.periodic.magnitude/32767.f,ok?"accepted":SDL_GetError(),playing);
-  /* Force the next race update to restore its own periodic effect. */
-  w->sent[W_SINE]=e;
-  w->on[W_SINE]=1;w->asked[W_SINE]=SDL_GetTicks()-65;
+ if(w->dev&&!w->pending&&w->id[i]>=0&&wtPower()&&!SDL_AtomicGet(&wheelLive)&&
+    strength>0&&(!spring||wt.spring)){
+  SDL_HapticEffect e=w->sent[i];
+  float max=fminf(.05f,wt.gain*.01f);
+  int power=level(max*unit(strength/(spring?6.f:7.f))*(spring?wt.spring*.01f:1.f));
+  e.constant.length=150;
+  if(spring){
+   e.condition.center[0]=0;
+   e.condition.left_coeff[0]=e.condition.right_coeff[0]=(Sint16)power;
+   e.condition.left_sat[0]=e.condition.right_sat[0]=(Uint16)(power*2);
+  }else{
+   e.periodic.magnitude=(Sint16)power;e.periodic.period=30;
+  }
+  ok=!SDL_HapticUpdateEffect(w->dev,w->id[i],&e)&&wtPower()&&!SDL_HapticRunEffect(w->dev,w->id[i],1);
+  int playing=ok?wheelStatus(w,i):-1;
+  fprintf(stderr,"[wheel] test %s %.2f%% 150 ms, limit %d%%, command %s, driver status %d\n",
+    spring?"spring slope":"pulse",100.f*power/32767.f,wt.gain,ok?"accepted":"failed",playing);
+  w->sent[i]=e;w->on[i]=1;
   if(!ok)wtHalt(w);
-  else if(playing>0)ok=3;
-  else if(!playing)ok=2;
+  else{
+   w->testing=1;w->testAt=SDL_GetTicks();
+   SDL_AtomicSet(&testActive,1);
+   if(wheelWake)SDL_SemPost(wheelWake);
+   if(playing>0)ok=3;
+   else if(!playing)ok=2;
+  }
  }
  SDL_UnlockJoysticks();
  return ok;
@@ -285,7 +355,7 @@ typedef struct {
 enum {FEEL_PHYSICS,FEEL_ORIGINAL,FEEL_COMBINED};
 /* What the game thread hands to the wheel thread. */
 typedef struct {
- int source,race,menu;    /* menu: car or course selection */
+ int source,race,menu,tuning;    /* menu: car or course selection */
  int seat[2];             /* the seat each slot's wheel belongs to, -1 for none */
  int slot;                /* the driver's */
  int force,vibration,haptic[5];
@@ -341,6 +411,7 @@ static WheelForces raceForces(const WheelFrame *s,Uint32 now,float dt,const Boar
  if(any&GROUND_KERB)shake(&f,road*roll*(kerbs?.30f:.22f),33);
  if(any&GROUND_ROUGH)shake(&f,road*roll*(roughs?.159f:.116f),70);
  if(any&GROUND_EDGE)shake(&f,road*roll*.058f,45);
+ f.terrain=f.sine;
  shake(&f,road*.015f*pace,25);
  feel.seed=feel.seed*1664525u+1013904223u;
  float white=(feel.seed>>8)/(float)(1u<<24)*2-1;
@@ -369,6 +440,7 @@ static WheelForces raceForces(const WheelFrame *s,Uint32 now,float dt,const Boar
  /* Pages 12 to 15 are the road's, the others knocks. + is left there. */
  if(board&&board->page>=0)push-=board->level*(board->page>=12?road*.35f:impacts*.5f);
  f.constant=push;
+ if(f.sine!=f.terrain||hit)f.terrain=0;
  return f;
 }
 /* Held lightly in the centre. Each move of the menu knocks against the turn
@@ -432,7 +504,7 @@ static int wheelStep(const WheelFrame *s,Uint32 now){
   }
   f.constant=fminf(1,fmaxf(-1,f.constant))*scale;f.spring=unit(f.spring)*scale;
   f.saturation=unit(f.saturation)*scale;f.damper=unit(f.damper)*scale;f.sine=unit(f.sine)*scale;
-  wheelSend(slot,&f);
+  wheelSend(slot,&f,s->race&&s->source!=FEEL_ORIGINAL?s->tuning:1);
   if(slot==s->slot){
    static float push,sine,spring;static Uint32 told;
    push=fmaxf(push,fabsf(f.constant));sine=fmaxf(sine,f.sine);spring=fmaxf(spring,f.spring);
@@ -447,7 +519,7 @@ static int wheelStep(const WheelFrame *s,Uint32 now){
  return wait;
 }
 
-static SDL_sem *wheelWake,*wheelDone;
+static SDL_sem *wheelDone;
 static SDL_atomic_t wheelQuit;
 void or2_wheel_wake(void){
  if(wheelWake&&SDL_AtomicGet(&wheelLive)&&SDL_SemValue(wheelWake)<1)SDL_SemPost(wheelWake);
@@ -458,12 +530,13 @@ static int wheelThread(void *unused){
  int wait=10;
  while(!SDL_AtomicGet(&wheelQuit)){
   wtRetryStops();
+  if(SDL_AtomicGet(&testActive))wtWatchTest();
   if(SDL_AtomicGet(&wheelLive)&&!wtPower())wheelStop();
   if(SDL_AtomicGet(&wheelLive)){
    SDL_AtomicLock(&frameLock);WheelFrame s=wheelFrame;SDL_AtomicUnlock(&frameLock);
    wait=wheelStep(&s,SDL_GetTicks());
    SDL_SemWaitTimeout(wheelWake,wait);
-  }else SDL_SemWaitTimeout(wheelWake,65);
+  }else SDL_SemWaitTimeout(wheelWake,SDL_AtomicGet(&testActive)?10:65);
  }
  wheelStop();SDL_SemPost(wheelDone);
  return 0;
@@ -490,7 +563,7 @@ void or2_cue(unsigned sheet,unsigned cue){
  if(cue==4||cue==49||cue==50)SDL_AtomicAdd(&menuMoves,1);
  if(cue==52)SDL_AtomicAdd(&menuChoices,1);
 }
-static void wheelFeedbackHint(wchar_t *sub,int slot,int row,int result,int vibration){
+static void wheelFeedbackHint(wchar_t *sub,int slot,int row,int result,int strength){
  Wheel *w=&wheels[slot];
  SDL_LockJoysticks();
  const wchar_t *msg=NULL;
@@ -498,14 +571,15 @@ static void wheelFeedbackHint(wchar_t *sub,int slot,int row,int result,int vibra
  else if(!wt.gain)msg=L"Game FFB off / Driver spring may remain";
  else if(SDL_AtomicGet(&wheelCut))msg=L"FFB stopped / Restart to reset";
  else if(!w->dev)msg=L"Steering only / Check runtime log";
- else if(row==9){
-  if(!vibration)msg=L"Raise vibration master to test";
-  else if(w->id[W_SINE]<0)msg=L"Driver has no sine effect";
-  else if(result==6)msg=L"Test pulse / Driver reports playing";
-  else if(result==7)msg=L"Test pulse / Driver reports idle";
-  else if(result==1)msg=L"Test pulse sent / Status unknown";
-  else if(result==2)msg=L"Pulse failed / Check runtime log";
-  else msg=L"Short wheel pulse / 5% max";
+ else if(row==9||row==12){
+  if(row==12&&(!strength||!wt.spring))msg=L"Raise steering force and spring";
+  else if(!strength)msg=L"Raise vibration master to test";
+  else if(row==9&&w->id[W_SINE]<0)msg=L"Driver has no sine effect";
+  else if(result==6)msg=L"Test sent / Driver reports playing";
+  else if(result==7)msg=L"Test sent / Driver reports idle";
+  else if(result==1)msg=L"Test sent / Status unknown";
+  else if(result==2)msg=L"Test failed / Check runtime log";
+  else msg=row==12?L"Hold slightly off centre / 5% max":L"Short wheel pulse / 5% max";
  }
  if(msg)wcscpy(sub,msg);
  else swprintf(sub,128,L"FFB %ls / Limit %d%% / F8 stops",w->playing?L"used":L"ready",wt.gain);
@@ -521,6 +595,16 @@ static void wheel_effects(void){
  if(g_pad[slot]&&wheelReady(slot))s.seat[slot]=seat;
  /* On the cabinet the other seat's wheel moves too. */
  if(s.source==FEEL_ORIGINAL&&!split_id&&!current.shared&&g_pad[0]&&g_pad[!slot]&&wheelReady(!slot))s.seat[!slot]=!seat;
+ /* Compare the car and board at the source, independently of whether
+    a wheel is connected. No force output is enabled by diagnostics. */
+ if(race&&g_frame%120==0&&(wtActive||getenv("OR2_PROBE"))){
+  unsigned a=GVA(0x8279da0);
+  BoardFeel b={0};b.page=-1;
+  if(or2_board_on())or2_board_feel(seat,SDL_GetTicks(),&b);
+  fprintf(stderr,"[wheel] source %d tick %u speed raw %d HUD %.1f slide %.1f surfaces %x/%x board %d spring %.3f damper %.3f torque %.3f page %d sample %.3f\n",
+    s.source,g_frame,(int)rd32(a+0x3ac),rdss(a+0x3b0),(int16_t)rd16(a+0x172)*(360.f/65536),
+    rd32(a+0x404),rd32(a+0x408),or2_board_on(),b.spring,b.damper,b.torque,b.page,b.knock);
+ }
  if(race&&g_frame%120==0&&getenv("OR2_PROBE")){
   unsigned a=GVA(0x8279da0);
   fprintf(stderr,"[ffb-probe] speed %d HUD %.1f revs %.1f\n",(int)rd32(a+0x3ac),rdss(a+0x3b0),rdss(a+0x3d4)*10);
@@ -550,7 +634,7 @@ static void wheel_effects(void){
   s.car=c;
  }
  if(wtPad(g_pad[slot]))s.steering=wtSteering(g_pad[slot])/32767.f;
- s.force=current.force;s.vibration=current.vibration;memcpy(s.haptic,current.haptic,sizeof s.haptic);
+ s.tuning=current.ffbTune;s.force=current.force;s.vibration=current.vibration;memcpy(s.haptic,current.haptic,sizeof s.haptic);
  s.at=SDL_GetTicks();
  SDL_AtomicLock(&frameLock);
  s.since=SDL_AtomicGet(&wheelLive)&&s.at-wheelFrame.at<=125?wheelFrame.since:s.at;

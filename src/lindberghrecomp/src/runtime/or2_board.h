@@ -60,7 +60,8 @@ typedef struct {
  unsigned short pages[16][16]; /* a sample's length in ms, then 15 samples */
 } ServoBoard;
 static ServoBoard servo[2];
-static struct {unsigned commands,plays[16];int low,high;} tally[2];
+typedef struct {unsigned commands,plays[16];int low,high;} BoardStats;
+static BoardStats tally[2];
 static SDL_SpinLock servoLock;
 static int boardOn,startFrames;
 static unsigned char frame[7],statuses[32];
@@ -258,13 +259,20 @@ void or2_board_tick(int race,int seat){
   done=1;or2_board_guard(0);
   fprintf(stderr,"[board] ready after %d frames\n",startFrames);
  }
- /* Every 20 seconds of a race: what the game asked of the driver's board. */
- if(!race||++frames%1200)return;
+ /* Count actual cabinet commands in five-second race windows. */
+ if(!race){if(frames)frames=0;return;}
+ if(!frames){SDL_AtomicLock(&servoLock);tallyReset();SDL_AtomicUnlock(&servoLock);}
+ if(++frames%300)return;
+ SDL_AtomicLock(&servoLock);
+ BoardStats stats=tally[seat];
  const ServoBoard *b=&servo[seat];
- fprintf(stderr,"[board] seat %d: %u commands, spring %d..%d, damper %d/%d%s, pages",seat+1,tally[seat].commands,
-  tally[seat].high?tally[seat].low:0,tally[seat].high,b->damperSize,b->damperSpeed,b->enabled?"":", effects off");
- for(int i=0;i<16;i++)if(tally[seat].plays[i])fprintf(stderr," %d x%u",i,tally[seat].plays[i]);
- fputc('\n',stderr);
+ int enabled=b->enabled,held=b->springSize,damper=b->damperSize,divisor=b->damperSpeed;
  tallyReset();
+ SDL_AtomicUnlock(&servoLock);
+ /* The game can keep a spring set earlier without resending its size. */
+ fprintf(stderr,"[wheel] board seat %d: %u commands, spring %d..%d, damper %d/%d%s, pages",seat+1,stats.commands,
+  stats.low==127&&!stats.high?held:stats.low,stats.low==127&&!stats.high?held:stats.high,damper,divisor,enabled?"":", effects off");
+ for(int i=0;i<16;i++)if(stats.plays[i])fprintf(stderr," %d x%u",i,stats.plays[i]);
+ fputc('\n',stderr);
 }
 #endif

@@ -7,6 +7,7 @@
 !/Build.cmd
 !/SetupHost.exe.config
 !/src/entry.c
+!/src/check_wheel.py
 !/src/portable_path.h
 !/NOTICE.md
 !/README.md

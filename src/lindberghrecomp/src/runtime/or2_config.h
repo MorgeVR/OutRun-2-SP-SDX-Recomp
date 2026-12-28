@@ -16,6 +16,7 @@ typedef struct {
  int skid; /* percentage of effects bus */
  int vsync;
  int wheel; /* wheel forces: 0 physics, 1 the game's own, 2 both */
+ int ffbTune; /* 0 Auto, 1 Classic, 2 Centre, 3 Road, 4 Both */
 } ORSettings;
 enum {HOME,VIDEO,KEYS,PAD,QUIT_GAME,RELOAD,FEEDBACK,TUBE,RADIO,ARCADE,MIXER,RECORDS,COAST,ADVANCED,PERFORMANCE,DETAIL,RESCUE,LENS,TIME_TRIAL};
 static const int widths[]={1280,1600,1920,2560,3200,3840,2560,3440,3840,3840,5120};
@@ -28,7 +29,7 @@ static int activeReflection;
 static const ORSettings defaults={5,10,10,1,4,0,14,
  {SDL_SCANCODE_LEFT,SDL_SCANCODE_RIGHT,SDL_SCANCODE_UP,SDL_SCANCODE_DOWN,SDL_SCANCODE_C,SDL_SCANCODE_RETURN,SDL_SCANCODE_Z,SDL_SCANCODE_X,SDL_SCANCODE_V},
  {32,33,SDL_CONTROLLER_BUTTON_BACK,SDL_CONTROLLER_BUTTON_START,SDL_CONTROLLER_BUTTON_Y,SDL_CONTROLLER_BUTTON_A,SDL_CONTROLLER_BUTTON_DPAD_UP,SDL_CONTROLLER_BUTTON_DPAD_DOWN,
-  SDL_CONTROLLER_BUTTON_LEFTSHOULDER,SDL_CONTROLLER_BUTTON_RIGHTSHOULDER},6,7,0,0,10,2, 1,2,0,1,1,100,10,0,100,100,100,{0,0,0,0},0,2,{2,2,2,2,2,1,2,2,2,2,2,2},100,{7,6,9,5,5},{0,0,0,0,0},{0,0,0},{1,6,1},100,1,0};
+  SDL_CONTROLLER_BUTTON_LEFTSHOULDER,SDL_CONTROLLER_BUTTON_RIGHTSHOULDER},6,7,0,0,10,2, 1,2,0,1,1,100,10,0,100,100,100,{0,0,0,0},0,2,{2,2,2,2,2,1,2,2,2,2,2,2},100,{7,6,9,5,5},{0,0,0,0,0},{0,0,0},{1,6,1},100,1,0,0};
 static void coastPreset(ORSettings *v,int p){
  static const int values[4][12]={{0,0,0,0,0,0,0,0,0,0,2,0},{1,1,1,1,0,1,1,1,1,1,2,1},{2,2,2,2,2,1,2,2,2,2,2,2},{2,2,2,2,3,1,2,3,2,2,2,2}};
  v->style=p;memcpy(v->fx,values[p],sizeof v->fx);
@@ -73,7 +74,7 @@ static char cfg[MAX_PATH+80];
 int or2_w=3840,or2_h=2160,or2_display_w=3840,or2_display_h=2160,or2_af=16;
 float or2_bloom=1,or2_sun=1;
 static int valid_settings(const ORSettings *o){
- if((unsigned)o->vsync>1)return 0;
+ if((unsigned)o->vsync>1||(unsigned)o->ffbTune>4)return 0;
  for(int i=0;i<4;i++)if((unsigned)o->advanced[i]>3)return 0;
  for(int i=0;i<5;i++)if((unsigned)o->haptic[i]>10)return 0;
  if((unsigned)o->voices>100||(unsigned)o->wheel>2)return 0;
@@ -148,6 +149,10 @@ void or2_load(void){
    o.voices=o.effects; /* old mixer used the same slider for both */
    char line[160];
    while(fgets(line,sizeof line,f)){
+    if(!strncmp(line,"ffb_tune=",9)){
+     if(line[9]>='0'&&line[9]<='4'&&!line[10+strspn(line+10," \t\r\n")])o.ffbTune=line[9]-'0';
+     continue;
+    }
     if(!strncmp(line,"vsync=",6)){
      if((line[6]=='0'||line[6]=='1')&&line[7+strspn(line+7," \t\r\n")]==0)o.vsync=line[6]-'0';
      continue;
@@ -235,7 +240,7 @@ static int commit_settings(void){
  fprintf(f,"scene_detail=%d %d %d %d %d\n",draft.detail[0],draft.detail[1],draft.detail[2],draft.detail[3],draft.detail[4]);
  fprintf(f,"drive_audio=%d %d %d %d %d %d\n",draft.voices,draft.haptic[0],draft.haptic[1],draft.haptic[2],draft.haptic[3],draft.haptic[4]);
  fprintf(f,"tyre_skid=%d\n",draft.skid);
- fprintf(f,"wheel=%d\n",draft.wheel);
+ fprintf(f,"wheel=%d\nffb_tune=%d\n",draft.wheel,draft.ffbTune);
  fprintf(f,"frame_rate=%d\nvsync=%d\n",draft.refresh?120:60,draft.vsync);
  int ok=!ferror(f);if(fclose(f)!=0)ok=0;
  if(!ok||!MoveFileExA(temp,cfg,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){DeleteFileA(temp);return 0;}
@@ -245,7 +250,7 @@ static int commit_settings(void){
   for(int j=0;j<5;j++)h|=current.haptic[j]<<(8+j*4);
   InterlockedExchange(&pair->rumble,h);
   InterlockedExchange(&pair->mix,current.music|(current.motor<<7)|(current.effects<<14)|(current.voices<<21));
-  InterlockedExchange(&pair->tuning,0x10000|current.sensitivity|(current.ramp<<8)|(current.skid<<17));
+  InterlockedExchange(&pair->tuning,0x10000|current.sensitivity|(current.ramp<<8)|(current.skid<<17)|(current.ffbTune<<24));
   LONG details=0x1000;for(int i=0;i<6;i++)details|=current.detail[i]<<(2*i);
   InterlockedExchange(&pair->camera,4096|current.lens[0]|(current.lens[1]<<4)|(current.lens[2]<<8));
   InterlockedExchange(&pair->details,details);
@@ -262,7 +267,7 @@ static void syncDrive(void){
  current.force=h&15;current.vibration=(h>>4)&15;current.wheel=(h>>28)&3;
  for(int j=0;j<5;j++)current.haptic[j]=(h>>(8+j*4))&15;
  current.music=m&127;current.motor=(m>>7)&127;current.effects=(m>>14)&127;current.voices=(m>>21)&127;
- current.sensitivity=pair->tuning&255;current.ramp=(pair->tuning>>8)&255;current.skid=(pair->tuning>>17)&127;
+ current.sensitivity=pair->tuning&255;current.ramp=(pair->tuning>>8)&255;current.skid=(pair->tuning>>17)&127;current.ffbTune=(pair->tuning>>24)&7;
  or2_params();
 }
 static int pedal(SDL_GameController *p,int i){

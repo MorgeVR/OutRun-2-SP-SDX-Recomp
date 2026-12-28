@@ -2,7 +2,35 @@
 
 An unofficial Windows x64 port for the SDX 1.003 revision. This kit ships no game executable, generated game code, graphics, audio, saves or other original game files. You supply an extracted copy of the supported game. The installer reads that copy, validates 2,063 files and creates a separate local installation.
 
-## V-Sync Test 01
+## Wheel Test 06 · Compare wheel feel
+
+Start in a fresh folder with **SDX-Portable-win64-0.8.0-rc5-wheel6.zip** and keep 05 for comparison. Open **Start.exe**, install from your own game files, then press **W** in the launcher. Calibrate steering and both pedals. Check the live meters before enabling forces. **F** cycles the game limit from Off to 5%, 10% and 20%. Choose **5%** for the first comparison and press **Enter** to save. **F8** cuts game forces for this session. Stop the test if the wheel pulls the wrong way.
+
+### A short A/B drive
+
+Choose Single Player. In **Pause → Drivers & feedback**, leave **Wheel feedback** at **Physics**. Select **Wheel tuning → Classic → Apply settings** and drive a gentle bend, then cross a road edge. Repeat that section with **Both** at the same limit. There is no need to hit a barrier. You can switch tuning during a race.
+
+| Wheel tuning | What to compare |
+| --- | --- |
+| Auto | Both on recognised G29, G920, G923 and T300 USB IDs. Classic otherwise. |
+| Classic | The 05 response curve with the new output guard and playback checks. |
+| Centre | A steeper return spring near the middle of the wheel. |
+| Road | Extra texture on kerbs, rough ground and road edges when there is headroom. |
+| Both | Centre and Road together. |
+
+These choices apply to **Physics** and **Combined**. **Original** follows the cabinet commands. If the game asks for a restart after selecting Original or Combined, restart to initialise the wheel boards. The software guards apply to every mode. A driver's own spring can still be active when game forces are off.
+
+**Test vibration** and **Test spring** run independently of the car. Press each once, with hands on the wheel. For the spring, hold the wheel slightly off centre. Each test lasts at most 150 ms and uses a nominal amplitude or spring slope of at most 5%. The spring is a brief pull towards centre, so it can feel very light near neutral. The driver reporting playback cannot tell us how much torque you felt.
+
+### Feedback and checks
+
+Please report your wheel, driver version, steering range, selected limit and whether each test was perceptible. Mention the difference between Classic and Both in the bend and over the edge. After exiting, copy **only** the `[wheel]` lines from `Local/runtime.log` before the next launch. The first line should identify Wheel Test 06. Keep private paths, full logs, game files and `Local` off GitHub.
+
+Source 0 is Physics, 1 is Original and 2 is Combined. In a race, tuning bits 0/1/2/3 mean Classic/Centre/Road/Both. Effect IDs 0/1/2/3 mean constant force/spring/damper/vibration. The log separates board commands, the requested amplitudes after limiting and the driver's playback reports. Idle counts are observations during active requests. A confirmed restart means the driver reported playback immediately after a retry.
+
+The hardware comparisons are pending. To run the offline regression checks with GCC and SDL2 headers on Windows, use `python src/check_wheel.py`. The checks use a simulated device and require no game files.
+
+## V-Sync
 
 V-Sync is on by default. To change it while playing, choose **Pause → Graphics → V-Sync → Apply settings**. In Split Screen, choose **Pause → Frame rate & benchmark → V-Sync → Apply settings**. One setting controls both views. The choice is saved in `Local/OutRun.ini` as `vsync=1` (on) or `vsync=0` (off). No restart is required.
 
@@ -10,7 +38,7 @@ For a 60 Hz display, start with **Frame rate 60 Hz** and **V-Sync On**. The fram
 
 This build includes the graphics and wheel changes below. The optional NVIDIA bridge remains a local add-on. Use a fresh folder and keep your previous installation until you have tested your display.
 
-## DLAA Test 01
+## Optional DLAA
 
 Choose **Single Player → Pause → Graphics → Anti-aliasing → NVIDIA DLAA → Apply settings**. Use **3840 × 2160** for native 4K. The first activation can take several seconds. The race runs at the selected resolution with no upscaling. The HUD, CRT filter and any 120 Hz presentation step come later. Select **SMAA Ultra** to return to spatial AA.
 
@@ -20,16 +48,16 @@ Camera reprojection uses scene depth. Visible opaque car and traffic parts also 
 
 To build the optional bridge after local installation, obtain the [NVIDIA DLSS SDK](https://github.com/NVIDIA/DLSS/tree/9981c6350dc58c0ce21f024fd65e31e851c31689) separately and review its terms. From an x64 Visual Studio developer prompt at the kit root run `python src/dlaa/build.py "C:\path\to\DLSS"`. This installs the bridge, the release library and its license in `Local/DLAA` for local use. Close the game first.
 
-## Graphics Test 01
+## Graphics updates
 
-This local preview builds on Wheel Test 05. Use a separate folder to keep your current installation and settings.
+Wheel Test 06 includes the following graphics updates.
 
 - **Graphics → Anti-aliasing → SMAA Ultra** uses color edges and a longer diagonal and horizontal search. It processes each frame independently before the HUD. SMAA 1x and all three TAA levels remain available. Choose **Apply settings** to save.
 - **Deluxe graphics → Enhanced water → High** keeps the stage colors and adds moving reflections and highlights.
 - **CRT shaders** use a pixel-aligned phosphor pattern with subtler scanlines at 4K. Try **Sharp CRT** for an aperture grille, **Arcade CRT** for a staggered pattern or **DX 46"** for softer projection. Intensity zero bypasses the filter.
 - **Traffic shadows** use a higher resolution depth atlas, up to 4096 × 2048 at 4K. The separate player car shadow controls still work as before.
 
-## Wheel Test 05 • Set up your rig
+## Set up your rig
 
 **Paddles and a separate USB shifter** can now work together. In **W → B**, bind Shift up and Shift down first. A conflict names the old action. Press the same button again to move it, choose a different button, or press Enter to leave the current action empty. Previous and Next track change the music while driving.
 
