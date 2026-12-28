@@ -18,14 +18,14 @@ typedef struct {
 static WTProfile wt;
 static char wtGuid[33];
 static int wtActive;
-enum { WT_GENERIC=1, WT_R12=12, WT_KD3=303, WT_FANATEC=820, WT_TMX=151, WT_DFGT=299 };
+enum { WT_GENERIC=1, WT_R12=12, WT_RS50=50, WT_KD3=303, WT_FANATEC=820, WT_TMX=151, WT_DFGT=299 };
 static const struct WTDefault {int model; const char *name; int dead,pedal,spring,damper;} wtPresets[]={
  {WT_GENERIC,"Universal",3,5,70,60},{29,"Logitech G29",2,4,100,100},{920,"Logitech G920",2,4,100,100},
  {923,"Logitech G923",2,4,95,90},{25,"Logitech G25",3,5,100,85},{27,"Logitech G27",3,5,100,85},
  {WT_DFGT,"Driving Force GT",3,6,95,80},{300,"Thrustmaster T300RS / GT",1,4,85,80},
  {248,"Thrustmaster T248",2,4,85,85},{150,"Thrustmaster T150",2,5,90,90},{WT_TMX,"Thrustmaster TMX",2,5,90,90},
  {3,"MOZA R3",1,3,75,65},{5,"MOZA R5",1,3,70,60},{9,"MOZA R9",1,3,60,55},
- {WT_R12,"MOZA R12",1,3,55,50},
+ {WT_R12,"MOZA R12",1,3,55,50},{WT_RS50,"Logitech RS50",1,3,65,55},
  {WT_FANATEC,"Fanatec CSL DD / GT DD Pro",1,3,65,60},{WT_KD3,"VelocityOne Race KD3",1,4,75,70}
 };
 static const struct WTDefault *wtPreset(int model){
@@ -59,7 +59,7 @@ static int wtIdentify(int vid,int pid,const char *name){
  if(strstr(id,"pedal")||strstr(id,"shifter")||strstr(id,"handbrake")||strstr(id,"gearshift"))return 0;
  if(strstr(id,"kd3")&&(strstr(id,"velocityone")||strstr(id,"turtlebeach")||strstr(id,"racekd3")))return WT_KD3;
  if(vid==0x346e){
-   if(pid==6||pid==0x16)return WT_R12;
+   if(pid==6||pid==0x16||pid==0x1c)return WT_R12;
    if(pid==5)return 3;
    if(pid==4)return 5;
    if(pid==2)return 9;
@@ -77,6 +77,11 @@ static int wtIdentify(int vid,int pid,const char *name){
    if(pid!=0xb65d&&strstr(id,"t300"))return 300;
  }
  if(vid==0x046d){
+   /* C275 is the startup personality and C274 is console mode.
+      C272 is shared with the PRO, so require a matching RS50 name. */
+   if(pid==0xc276)return WT_RS50;
+   const char *rs=strstr(id,"rs50");
+   if(rs&&!(rs[4]>='0'&&rs[4]<='9'))return WT_RS50;
    if(pid==0xc299)return 25;
    if(pid==0xc29b)return 27;
    if(pid==0xc29a)return WT_DFGT;
@@ -94,6 +99,14 @@ static int wtIdentify(int vid,int pid,const char *name){
  const char *s=name;
  if(!s||(vid!=0x046d&&!strstr(s,"Logitech")))return 0;
  return strstr(s,"G923")?923:strstr(s,"G920")?920:strstr(s,"G29")?29:0;
+}
+/* Shared by the launcher and the game. A partial product name can offer
+   calibration but cannot grant output to an unrecognised USB device. */
+static int wtOutputModel(int vid,int pid,const char *name){
+ int model=wtIdentify(vid,pid,name);
+ if(model==WT_RS50)return vid==0x046d&&(pid==0xc276||pid==0xc272)?model:0;
+ if(model==WT_R12)return vid==0x346e&&(pid==6||pid==0x16||pid==0x1c)?model:0;
+ return model;
 }
 static int wtModel(int ix){
  if(ix<0||ix>=SDL_NumJoysticks())return 0;
@@ -125,6 +138,13 @@ static int wtMatch(int ix,const char *s){
 }
 static int wtPeripheral(int ix){
  return wtShifter(ix)||wtCRP(ix)||(wtActive&&(wtMatch(ix,wt.pedals)||wtMatch(ix,wt.shifter)));
+}
+static int wtCanForce(int ix){
+ if(ix<0||ix>=SDL_NumJoysticks()||!wtOutputModel(SDL_JoystickGetDeviceVendor(ix),
+    SDL_JoystickGetDeviceProduct(ix),SDL_JoystickNameForIndex(ix)))return 0;
+ char guid[33];wtDeviceGuid(ix,guid);
+ for(int j=0;j<SDL_NumJoysticks();j++)if(j!=ix&&wtMatch(j,guid))return 0;
+ return 1;
 }
 static SDL_Joystick *wtOpenGuid(const char *s){
  int found=-1;
@@ -271,14 +291,9 @@ static int wtInstall(const char *g,const WTProfile *p){
  for(int ix=0;ix<SDL_NumJoysticks();ix++)if(wtMatch(ix,g)&&wtCRP(ix))return 0;
  if(SDL_GameControllerAddMapping(map)<0)return 0;
  wt=*p;
- int recognized=0;
- for(int ix=0;ix<SDL_NumJoysticks();ix++)if(wtMatch(ix,g)){
-  int model=wtModel(ix);
-  /* A name-only R12 match can steer. Require a known USB ID for forces. */
-  if(model==WT_R12&&wtIdentify(SDL_JoystickGetDeviceVendor(ix),SDL_JoystickGetDeviceProduct(ix),NULL)!=WT_R12)wt.gain=0;
-  if(model)recognized++;
- }
- if(recognized!=1)wt.gain=0;
+ int selected=-1;
+ for(int ix=0;ix<SDL_NumJoysticks();ix++)if(wtMatch(ix,g)){selected=ix;break;}
+ if(!wtCanForce(selected))wt.gain=0;
  memcpy(wtGuid,g,33);wtActive=1;return 1;
 }
 static int wtIndex(int ix){

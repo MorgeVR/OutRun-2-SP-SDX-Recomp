@@ -16,8 +16,20 @@ Open **Pause → Drivers & feedback → FFB method & setup**. Select a method an
 
 Direct Drive requires a recognised USB ID, unambiguous device selection, calibrated X steering, one X actuator, foreground exclusive access and a finite constant effect. The app checks steering against SDL. If the driver cannot meet the requirements, check **Local/runtime.log** and select Enhanced or Classic. A fault that cuts output requires a restart. No vendor-specific TrueForce or SDK effects are used.
 
+### MOZA R12 and Logitech RS50
+
+Wheel Test 08 DD adds the Logitech RS50 profile and a third R12 USB ID. Select native PC mode on your wheel before opening the launcher. In **W**, select the base with **Tab**. Use **J** for separate pedals and **K** for a separate shifter. These can be from other manufacturers. Only the calibrated wheel receives game forces. The launcher scan report in `Local/Wheel-check.txt` identifies the profile and USB eligibility.
+
+| Base | Output identification |
+| --- | --- |
+| MOZA R12 | 346e:0006, 346e:0016, 346e:001c |
+| Logitech RS50 | 046d:c276 in native mode. Shared 046d:c272 is accepted only with an RS50 product name. |
+
+The RS50 start-up and console IDs, name-only R12 matches and duplicate devices with an indistinguishable SDL GUID stay input-only. Reconnect in native PC mode, rescan, and check the IDs. The [LibreCorsa hardware table](https://docs.librecorsa.org/porting/wheel-hardware/) and [RS50 protocol notes](https://github.com/mescon/logitech-trueforce-linux-driver/blob/master/docs/PROTOCOL_SPECIFICATION.md) describe the USB variants. Both bases have been simulated. Hardware testing of this revision is pending.
+
 ### Adjust the wheel
 
+* **FFB boost** lifts light driving forces on all three methods. Start at the original 100%, then compare 125% on the same bend with the same launcher limit. Steps go up to 200%. The boost tapers off as the signal approaches the limit. The limit, pause tests and selection clicks stay unchanged. **Apply settings** saves this game-wide setting. Return to 100% before comparing different wheels.
 * **Wheel rotation** sets the full travel used to estimate steering angle. Match your driver setting. Auto assumes 1080° for a recognised T300 and 900° otherwise. The angle display includes calibration and dead zone. This setting leaves the hardware range unchanged.
 * **Minimum force** compensates for weak forces near centre. It ramps from zero and is a percentage of the selected limit. Auto uses 15% for recognised Logitech G25/G27/G29/G920/G923, 5% for T150/T248/T300 and zero otherwise. Use zero for direct drive bases.
 * **Dynamic centring** offers Normal, Light, Sport and Off. In Physics the return force builds with speed and follows counter-steer in a drift. Damping can remain when the spring is off.
@@ -33,7 +45,7 @@ This is an experimental profile. Virtual SDL tests cover steering, pedal calibra
 3. Release both pedals, centre the wheel and follow the steering prompts. Press the throttle fully when prompted, then release it before capturing the brake. Use the pressure you normally want for full braking. Check each live meter independently and press **Enter** to save. Slots **1**, **2** and **3** let you keep separate calibrations.
 4. Start with force feedback **Off**. If the R12 is recognised only by name, forces stay disabled. After a USB reconnect, release the pedals before using them again.
 
-If the setup fails, include the device names and USB IDs from the wheel check and the relevant `[wheel]` lines. Developers with MinGW-w64 and SDL2 can run `python src/check_moza.py` with the physical R12 and CRP disconnected.
+If the setup fails, include the device names and USB IDs from the wheel check and the relevant `[wheel]` lines. Developers with MinGW-w64 and SDL2 can run `python src/check_moza.py` with the physical RS50, R12 and CRP disconnected.
 
 ### A short A/B drive
 

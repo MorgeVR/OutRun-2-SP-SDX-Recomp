@@ -15,13 +15,15 @@ static void wtReport(int selected, SDL_Joystick *js){
  if(!f)return;
  SDL_version version;SDL_GetVersion(&version);
  int count=SDL_NumJoysticks();
- fprintf(f,"SDX Wheel Test 08 / SDL %u.%u.%u / devices=%d\n",
+ fprintf(f,"SDX Wheel Test 08 DD / SDL %u.%u.%u / devices=%d\n",
    version.major,version.minor,version.patch,count);
  for(int i=0;i<count;i++){
    fprintf(f,"Device %d VID=%04x PID=%04x model=%d gamepad=%d%s\n",i,
     SDL_JoystickGetDeviceVendor(i),SDL_JoystickGetDeviceProduct(i),
     wtModel(i),SDL_IsGameController(i),i==selected?" selected":wtShifter(i)?" TH8A":wtCRP(i)==2?" CRP2 pedals":wtCRP(i)?" CRP family pedals":"");
  }
+ if(js&&selected>=0)fprintf(f,"FFB profile %s / ID check %s\n",wtPreset(wtModel(selected))->name,
+     wtCanForce(selected)?"eligible":"input only - check PC mode and duplicate IDs");
  if(js)fprintf(f,"Opened: axes=%d buttons=%d hats=%d\n",
    SDL_JoystickNumAxes(js),SDL_JoystickNumButtons(js),SDL_JoystickNumHats(js));
  else fputs(selected<0?"No supported wheel found.\n":"Could not open wheel.\n",f);
@@ -64,10 +66,10 @@ static void wtProfiles(WTDraft drafts[WT_SLOTS],WTDraft *d,const char *g,int n,i
  wtDrafts(drafts,d,g,n);
  int model=wtModel(ix);if(!model)model=WT_GENERIC;
  int pedal=model==WT_R12?wtAutoCRP():-1;
- int exact=wtIdentify(SDL_JoystickGetDeviceVendor(ix),SDL_JoystickGetDeviceProduct(ix),NULL);
+ int canForce=wtCanForce(ix);
  for(int a=0;a<WT_SLOTS;a++){
   WTDraft *v=&drafts[a];v->model=model;
-  v->noForce=model==WT_GENERIC||(model==WT_R12&&exact!=WT_R12);
+  v->noForce=!canForce;
   if(!v->stage){
    wtDefaults(&v->p,model);
    if(pedal>=0&&!(v->saved&(1<<a)))wtDeviceGuid(pedal,v->p.pedals);
@@ -75,6 +77,16 @@ static void wtProfiles(WTDraft drafts[WT_SLOTS],WTDraft *d,const char *g,int n,i
   if(v->noForce)v->p.gain=0;
  }
  *d=drafts[d->slot];
+}
+static void wtCycleOutput(WTDraft *d){
+ if(d->noForce){
+  d->p.gain=0;
+  d->notice=d->model==WT_RS50?L"RS50: use native PC mode and rescan.":L"Check PC mode and duplicate USB devices.";
+  return;
+ }
+ int g=d->p.gain;
+ d->p.gain=g==0?5:g==5?10:g==10?20:0;
+ d->notice=NULL;
 }
 static void wtSwitch(WTDraft drafts[WT_SLOTS],WTDraft *d,int i){
  if((unsigned)i>=WT_SLOTS||i==d->slot||d->button>=0||d->leverStep||d->gateStep)return;
@@ -310,7 +322,8 @@ static void wtDraw(HDC dc,WTDraft *d,const wchar_t *deviceName){
     swprintf(s,128,p->gate[0]?L"H   H-pattern set    /    %ls":p->lever[0]?L"S   Sequential set    /    %ls":L"S   Sequential    H   H-pattern    /    %ls",d->leverConnected?d->leverName:*p->shifter?L"Offline":L"Press K to select USB");
     fit(dc,86,448,18,492,ICE,s);
     label(dc,86,483,18,0,WHITE,L"I    Import        E    Export     /    Wheel-share.txt");
-    fit(dc,86,518,17,492,WHITE,p->gain?L"20% max. F8 stops game FFB. R resets setup.":L"Driver spring may remain with game FFB off.");
+    fit(dc,86,518,17,492,WHITE,d->noForce?L"Input only. Check native PC mode and USB IDs.":
+       p->gain?L"F8 cuts forces. Adjust FFB boost in Pause.":L"Press F for 5% game FFB. Enter saves.");
    }else{
     label(dc,86,392,20,0,WHITE,L"Hold the position and press Enter.");
     label(dc,86,430,19,0,ICE,L"J    Pedal source        I    Import setup");
@@ -480,8 +493,7 @@ static int wtSetup(HDC dc,SDL_Renderer *renderer,SDL_Texture *tex,void *pixels){
      }
      if(key==SDLK_b){d.button=0;d.conflict=0;d.notice=NULL;}
      if(key==SDLK_p)d.p.seat^=1;
-     if(key==SDLK_f&&d.noForce)d.notice=L"Steering only. No verified FFB device ID.";
-     if(key==SDLK_f&&!d.noForce)d.p.gain=d.p.gain==0?5:d.p.gain==5?10:d.p.gain==10?20:0;
+     if(key==SDLK_f)wtCycleOutput(&d);
      if(accept){
        if(!SDL_JoystickGetAttached(js)||!wtPedalsOK(&d)){d.notice=L"Connect pedals or use J to recalibrate.";continue;}
        if(!wtValid(&d.p,d.n)||!wtSaveAt(guid,&d.p,d.slot)||!wtInstall(guid,&d.p)){

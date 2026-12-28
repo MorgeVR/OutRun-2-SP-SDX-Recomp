@@ -1378,7 +1378,7 @@ int host_window_open(const char *title)
         return 0;
     }
 
-    fprintf(stderr,"[wheel] SDX Wheel Test 08 / 0.8.0-rc5-wheel8 / requested source %d tuning %d\n",current.wheel,current.ffbTune);
+    fprintf(stderr,"[wheel] SDX Wheel Test 08 / 0.8.0-rc5-wheel8 / DD revision / requested source %d tuning %d\n",current.wheel,current.ffbTune);
     wtFromLauncher();
     if(wtActive&&(wt.lever[0]||wt.gate[0]))atexit(wtCloseLever);
     if(wtActive&&*wt.pedals)atexit(wtClosePedals);
@@ -2909,8 +2909,8 @@ static int hotd4_pause_loop(int w, int h)
                 else{
                   if(page==FEEDBACK||page==WHEEL_LAB){
                    wtApplyMethod(1);
-                   fprintf(stderr,"[wheel] applied method %d minimum %d rotation %d centring %d\n",
-                       current.output.method,current.output.minimum,current.output.rotation,current.output.centre);
+                   fprintf(stderr,"[wheel] applied method %d minimum %d rotation %d centring %d boost %d%%\n",
+                       current.output.method,current.output.minimum,current.output.rotation,current.output.centre,100+25*current.output.boost);
                   }
                   if(current.refresh){checkOutput();flowInit();}
                   glProgramEnvParameter4fARB(GL_FRAGMENT_PROGRAM_ARB,31,or2_bloom,0,0,0);
@@ -2941,6 +2941,7 @@ static int hotd4_pause_loop(int w, int h)
                  if(o->method&&row==3)o->centre=(o->centre+4+d)%4;
                  if(row==4)draft.force=(draft.force+11+d)%11;
                  if(row==5)draft.vibration=(draft.vibration+11+d)%11;
+                 if(row==8)o->boost=SDL_clamp(o->boost+d,0,4);
                  if(row==6||row==7)draft.haptic[9-row]=(draft.haptic[9-row]+11+d)%11;
                 }else if(page==DETAIL){if(row<6)draft.detail[row]=(draft.detail[row]+3+d)%3;}
                 else if(page==ADVANCED&&row<4){draft.advanced[row]=(draft.advanced[row]+4+d)%4;}

@@ -40,12 +40,12 @@ static void sunset(HDC dc){
 }
 static int canReturn,returnChoice,canRetry,quitRow;
 static int or_count(void){
- if(page==WHEEL_LAB)return 10;
+ if(page==WHEEL_LAB)return 11;
  if(page==TIME_TRIAL)return 8;
  if(page==HOME)return (split_id?8:14)+canReturn+canRetry;
  const int rows[]={11,11,11,PAD_COUNT+4,2,2,16,4,4,7,9,7,16,7,5,8,0,6};return rows[page];
 }
-static int or_step(void){return page==WHEEL_LAB?34:page==TIME_TRIAL?32:split_id&&page==HOME?41:page==MIXER?43:page==DETAIL?49:page==KEYS?36:page==PAD?29:page==COAST?26:page==VIDEO?35:page==PERFORMANCE?43:page==HOME?(or_count()==16?25:or_count()==15?27:or_count()==14?29:or_count()==13?31:or_count()==12?33:36):page>=ARCADE?55:page==FEEDBACK?26:72;}
+static int or_step(void){return page==WHEEL_LAB?31:page==TIME_TRIAL?32:split_id&&page==HOME?41:page==MIXER?43:page==DETAIL?49:page==KEYS?36:page==PAD?29:page==COAST?26:page==VIDEO?35:page==PERFORMANCE?43:page==HOME?(or_count()==16?25:or_count()==15?27:or_count()==14?29:or_count()==13?31:or_count()==12?33:36):page>=ARCADE?55:page==FEEDBACK?26:72;}
 static int or_top(void){return page==WHEEL_LAB?200:page==FEEDBACK?136:page==TIME_TRIAL?296:page==PERFORMANCE?345:page==COAST?134:split_id&&page==HOME?182:page==RADIO?237:page==HOME?148:(page==QUIT_GAME||page==RELOAD)?208:page>=FEEDBACK?148:148;}
 static int or_hit(int x,int y,int *dir){
  int w,h;SDL_GetWindowSize(g_win.win,&w,&h);
@@ -61,7 +61,7 @@ static const wchar_t *wtMethodName(int i){
 static const wchar_t *or_label(int i,wchar_t *v){
  if(page==WHEEL_LAB){
   static const wchar_t *labels[]={L"FFB method",L"Minimum force",L"Wheel rotation",L"Dynamic centring",
-   L"Steering force",L"Vibration master",L"Road surface",L"Collision",L"Restore defaults",L"Apply settings"};
+   L"Steering force",L"Vibration master",L"Road surface",L"Collision",L"FFB boost",L"Restore defaults",L"Apply settings"};
   WTControl o=draft.output;
   int slot=pad_slot(driver_id()),model=wheels[slot].model;
   if(!i)wcscpy(v,wtMethodName(o.method));
@@ -74,7 +74,8 @@ static const wchar_t *or_label(int i,wchar_t *v){
    else swprintf(v,64,o.rotation?L"%d\u00b0":L"Auto %d\u00b0",wtDegrees(model,o));
   }else if(i==3){
    const wchar_t *levels[]={L"Normal",L"Light",L"Sport",L"Off"};wcscpy(v,levels[o.centre]);
-  }else if(i>=4&&i<=7)swprintf(v,64,L"%d%%",10*(i==4?draft.force:i==5?draft.vibration:draft.haptic[9-i]));
+  }else if(i==8)swprintf(v,64,L"%d%%",100+25*o.boost);
+  else if(i>=4&&i<=7)swprintf(v,64,L"%d%%",10*(i==4?draft.force:i==5?draft.vibration:draft.haptic[9-i]));
   return labels[i];
  }
  static const wchar_t *names[][PAD_COUNT+6]={
@@ -254,7 +255,7 @@ static void or_draw(HDC dc,HFONT title,HFONT item,HFONT hint){
    const wchar_t *tips[]={draft.output.method==2?L"Native DirectInput / One force signal":draft.output.method?L"SDL / Software centring + vibration":L"Original SDL output / Wheel Test 07",
     L"Compensation as a share of the limit",L"Match the full rotation in your driver",L"Return force builds with speed",
     L"Steering and damping",L"Master for road, gears and impacts",L"Kerbs, rough ground and road edges",
-    L"Wall contact and crash response",L"Reset this page only",L"Save and return to Pit stop"};
+    L"Wall contact and crash response",L"Lift weak forces within your limit",L"Reset this page only",L"Save and return to Pit stop"};
    pause_text(dc,hint,34,98,!draft.output.method&&row>=1&&row<=3?L"Choose Enhanced or Direct Drive first":tips[row],ice);
    int slot=pad_slot(driver_id());
    SDL_LockJoysticks();
@@ -268,6 +269,7 @@ static void or_draw(HDC dc,HFONT title,HFONT item,HFONT hint){
    }
    pause_text(dc,hint,39,142,sub,gold);
    if(wtPack(current.output)!=wtPack(draft.output))wcscpy(sub,L"Apply settings to use this setup.");
+   else if(w->needsSoftware)wcscpy(sub,L"Spring unavailable. Select Enhanced and apply.");
    else if(!wheelReady(slot))wcscpy(sub,!wt.gain?L"Set a wheel limit in the launcher with W.":L"Check device, focus and runtime.log. Apply to retry.");
    else if(!w->hasTrace)wcscpy(sub,L"Drive or run a test to capture the peak request.");
    else if(!current.output.method&&w->lastKind==2)swprintf(sub,128,L"Spring test   /   Slope %.2f%%   /   Driver status above",100*w->wavePeak);

@@ -31,14 +31,14 @@
 enum {W_CONSTANT,W_SPRING,W_DAMPER,W_SINE,W_COUNT};
 enum {GROUND_KERB=0x8014,GROUND_ROUGH=0x2000008,GROUND_EDGE=0xc00,GROUND_OUT=GROUND_ROUGH|GROUND_EDGE};
 /* Constant: + pushes right. Centre: -1 left .. 1 right. The rest: 0..1. */
-typedef struct {float constant,spring,saturation,centre,damper,sine,period,terrain;} WheelForces;
+typedef struct {float constant,spring,saturation,centre,damper,sine,period,terrain;int race;} WheelForces;
 static float unit(float v){return fminf(1,fmaxf(0,v));}
 #include "or2_torque.h"
 typedef struct {
  WTNative native;
  WTFilter filter;
  WTControl control;
- int requested,driver,hasTrace,lastKind;
+ int requested,driver,hasTrace,lastKind,needsSoftware;
  float axisPeak,wavePeak,tracePeak,lastAngle;
  Uint32 testTick;
  float testPower;
@@ -91,7 +91,7 @@ static int wheelThreadStart(void);
 static int wheelUseX(int vid,int pid,int axes){
  if(axes!=1||vid!=0x046d)return 0;
  int model=wtIdentify(vid,pid,NULL);
- return model==920||model==923;
+ return model==920||model==923||model==WT_RS50;
 }
 static int wheelReady(int slot){
  return wheels[slot].dev!=NULL||wheels[slot].native.effect!=NULL;
@@ -108,13 +108,23 @@ static void wheelOpen(int slot){
  w->control=current.output;w->requested=1;w->driver=-1;
  int method=w->control.method;
  int vid=SDL_JoystickGetVendor(joy),pid=SDL_JoystickGetProduct(joy);
- w->model=wtIdentify(vid,pid,NULL);
+ w->model=wtOutputModel(vid,pid,SDL_JoystickName(joy));
+ if(!w->model||!SDL_JoystickGetAttached(joy)){
+  fprintf(stderr,"[wheel] %04x:%04x unavailable or input only\n",vid,pid);return;
+ }
+ if(w->model==WT_RS50||w->model==WT_R12){
+  int ix=-1;
+  for(int j=0;j<SDL_NumJoysticks();j++)if(SDL_JoystickGetDeviceInstanceID(j)==SDL_JoystickInstanceID(joy)){ix=j;break;}
+  if(!wtCanForce(ix)){fprintf(stderr,"[wheel] ambiguous direct drive device\n");return;}
+  fprintf(stderr,"[wheel] %s %04x:%04x / race boost %d%% / spring %d%% / damping %d%%\n",
+    wtPreset(w->model)->name,vid,pid,100+25*w->control.boost,wt.spring,wt.damper);
+ }
  fprintf(stderr,"[wheel] method %s / model %d / %d deg / minimum %d%% of limit %d%%\n",
     method==2?"Direct Drive":method?"Enhanced":"Classic",w->model,
     wtDegrees(w->model,w->control),wtMinimum(w->model,w->control),wt.gain);
  if(method==WT_DIRECT){
   SDL_SysWMinfo info;SDL_VERSION(&info.version);
-  if(!w->model||wt.steer!=0||wt.right<=wt.left||!SDL_GetWindowWMInfo(g_win.win,&info)){
+  if((!wtIdentify(vid,pid,NULL)&&w->model!=WT_RS50)||wt.steer!=0||wt.right<=wt.left||!SDL_GetWindowWMInfo(g_win.win,&info)){
    fprintf(stderr,"[wheel] DirectInput needs a recognised device with calibrated X steering\n");return;
   }
   SDL_LockJoysticks();
@@ -135,6 +145,7 @@ static void wheelOpen(int slot){
  int known=wtPad(g_pad[slot]),axes=SDL_HapticNumAxes(dev);
  fprintf(stderr,"[wheel] device %04x:%04x, capabilities %x, axes %d, limit %d%%\n",
    SDL_JoystickGetVendor(joy),SDL_JoystickGetProduct(joy),can,axes,wt.gain);
+ w->needsSoftware=!method&&(can&SDL_HAPTIC_CONSTANT)&&!(can&SDL_HAPTIC_SPRING);
  if((can&need)!=need||(!known&&axes!=1)){
   fprintf(stderr,"[wheel] player %d steering only, effects %x axes %d\n",slot+1,can,axes);
   SDL_HapticClose(dev);return;
@@ -162,6 +173,7 @@ static void wheelOpen(int slot){
   }
   if(w->id[i]<0)fprintf(stderr,"[wheel] effect %d: %s\n",i,SDL_GetError());
  }
+ if(!method&&w->id[W_CONSTANT]>=0&&w->id[W_SPRING]<0)w->needsSoftware=1;
  if(w->id[W_CONSTANT]<0||(!method&&w->id[W_SPRING]<0)||!wheelThreadStart()){
   SDL_HapticClose(dev);
  }else{
@@ -357,7 +369,7 @@ static void wheelSend(int slot,const WheelForces *f,int setting){
   /* Cap the sum of the requested amplitudes, including condition saturation. */
   float sum=fabsf(f->constant)+unit(f->saturation)+unit(f->damper)+unit(f->sine);
   float limit=wt.gain*.01f;
-  float k=limit/fmaxf(1.f,sum);
+  float k=wtAmplitude(limit,sum,f->race?w->control.boost:0);
   limited.constant*=k;limited.spring*=k;limited.saturation*=k;
   limited.damper*=k;limited.sine*=k;f=&limited;
   int tune=wheelTune(w->model,setting);
@@ -676,6 +688,7 @@ static int wheelStep(const WheelFrame *s,Uint32 now){
   f.constant=fminf(1,fmaxf(-1,f.constant))*scale;f.spring=unit(f.spring)*scale;
   f.saturation=unit(f.saturation)*scale;f.damper=unit(f.damper)*scale;f.sine=unit(f.sine)*scale;
   int tune=s->race&&s->source!=FEEL_ORIGINAL?s->tuning:1;
+  f.race=s->race;
   if(s->method)wtMixSend(slot,&f,tune,s->steering,s->at);
   else wheelSend(slot,&f,tune);
   if(slot==s->slot){
@@ -743,7 +756,7 @@ static void wheelFeedbackHint(wchar_t *sub,int slot,int row,int result,int stren
  if(!wtPad(g_pad[slot]))msg=L"No wheel on this seat";
  else if(!wt.gain)msg=L"Game FFB off / Driver spring may remain";
  else if(SDL_AtomicGet(&wheelCut))msg=L"FFB stopped / Restart to reset";
- else if(!wheelReady(slot))msg=L"Steering only / Check runtime log";
+ else if(!wheelReady(slot))msg=w->needsSoftware?L"No driver spring / Select Enhanced":L"Steering only / Check runtime log";
  else if(wtPack(draft.output)!=wtPack(w->control))msg=L"Apply the new method before testing";
  else if(row==9||row==12){
   if(row==12&&(!strength||!wt.spring))msg=L"Raise steering force and spring";

@@ -3,16 +3,16 @@ enum { PAD_PREV=8, PAD_NEXT, PAD_COUNT };
 /* Output is independent of the physics / arcade source. The all-zero
    encoding keeps old profiles on the Wheel Test 07 signal path. */
 enum {WT_CLASSIC,WT_ENHANCED,WT_DIRECT};
-typedef struct {int method,minimum,rotation,centre;} WTControl;
+typedef struct {int method,minimum,rotation,centre,boost;} WTControl;
 static int wtOptionsOK(WTControl p){
- return (unsigned)p.method<=2&&(unsigned)p.minimum<=7&&(unsigned)p.rotation<=8&&(unsigned)p.centre<=3;
+ return (unsigned)p.method<=2&&(unsigned)p.minimum<=7&&(unsigned)p.rotation<=8&&(unsigned)p.centre<=3&&(unsigned)p.boost<=4;
 }
 static int wtPack(WTControl p){
- return p.method|(p.minimum<<4)|(p.rotation<<8)|(p.centre<<12);
+ return p.method|(p.minimum<<4)|(p.rotation<<8)|(p.centre<<12)|(p.boost<<16);
 }
 static WTControl wtUnpack(int value){
- WTControl p={value&15,(value>>4)&15,(value>>8)&15,(value>>12)&15};
- return (unsigned)value<=65535&&wtOptionsOK(p)?p:(WTControl){0};
+ WTControl p={value&15,(value>>4)&15,(value>>8)&15,(value>>12)&15,(value>>16)&15};
+ return (unsigned)value<=0x4ffff&&wtOptionsOK(p)?p:(WTControl){0};
 }
 static int wtDegrees(int model,WTControl p){
  static const int degrees[]={0,180,270,360,540,720,900,1080,1440};
@@ -177,7 +177,7 @@ void or2_load(void){
    while(fgets(line,sizeof line,f)){
     if(!strncmp(line,"ffb_output=",11)){
      size_t digits=strspn(line+11,"0123456789");
-     if(digits&&digits<=5&&!line[11+digits+strspn(line+11+digits," \t\r\n")])
+     if(digits&&digits<=6&&!line[11+digits+strspn(line+11+digits," \t\r\n")])
        o.output=wtUnpack(atoi(line+11));
      continue;
     }

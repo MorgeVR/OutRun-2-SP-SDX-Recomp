@@ -1,4 +1,4 @@
-OUTRUN 2 SP SDX     /     RATTEST 05
+OUTRUN 2 SP SDX     /     RATTEST 08 DD
 Windows x64, experimentell version baserad på RC4 och PR 2 + 3.
 
 KOM IGÅNG
@@ -11,7 +11,19 @@ KOM IGÅNG
 • Håll Shift vid start för att välja skärm och grafik. Testversionen
   börjar i 1080p och 60 Hz. Guidens XInput-rutor gäller handkontroller.
 
-NYTT I RATTEST 05
+NYTT I RATTEST 08 DD
+• Välj PC-läge på Logitech RS50 eller MOZA R12 före start. Tryck W.
+  Välj basen med Tab, separata pedaler med J och växelspak med K.
+  Granska enheterna i Local\Wheel-check.txt om F inte ger 5 %.
+• Öppna Drivers & feedback → FFB method & setup i pausmenyn.
+  Classic behåller tidigare rattkänsla. Enhanced beräknar fjädern
+  i spelet. Direct Drive använder DirectInput för en samlad kraft.
+• Om styrningen känns svag, prova FFB boost på 125 % i samma kurva.
+  Välj Apply settings. Reglaget gäller alla rattar under körning.
+  100 % ger ursprunglig styrka. Förstärkningen avtar mot krafttaket.
+  Testpulsen, fjädertestet och gränsen i startprogrammet är oförändrade.
+
+TIDIGARE FÖRBÄTTRINGAR
 • Vid en knappkrock visar B vilken funktion som redan har knappen.
   Tryck igen för att flytta den eller Enter för att hoppa över
   och rensa den aktuella funktionen. Spårbyte gäller under loppet.

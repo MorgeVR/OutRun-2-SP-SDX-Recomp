@@ -25,6 +25,15 @@ static float wtColumn(int model,WTControl o,float angle,float spring,float satur
  float floor=wtMinimum(model,o)*.01f*unit(a/6.f)*ratio;
  return copysignf(fminf(saturation,returnForce+floor*(1-unit(returnForce))),angle);
 }
+/* Lift small driving cues smoothly. Preserve the driver-selected ceiling,
+   the ratio of torque to vibration and the zero and full-scale endpoints.
+   No gain on the independent menu tests or selection clicks. */
+static float wtAmplitude(float cap,float sum,int boost){
+ if((unsigned)boost>4||!isfinite(sum)||sum<0)return 0;
+ if(sum>=1.f)return cap/sum;
+ float extra=.25f*boost;
+ return cap*(1.f+extra)/(1.f+extra*sum);
+}
 static WTMix wtMix(WTFilter *f,int model,WTControl o,const WheelForces *in,
                    float pos,Uint32 now,Uint32 sample,int tune,float cap,int softwareWave){
  WTMix r={0};
@@ -54,7 +63,7 @@ static WTMix wtMix(WTFilter *f,int model,WTControl o,const WheelForces *in,
  /* Reserve space for both directions of the carrier before applying the
     user ceiling once. The result remains bounded even at a wave crest. */
  float axis=centre+damper+wtClamp(in->constant);
- float scale=cap/fmaxf(1.f,fabsf(axis)+road);
+ float scale=wtAmplitude(cap,fabsf(axis)+road,in->race?o.boost:0);
  r.torque=axis*scale;r.wave=road*scale;
  r.period=fmaxf(4,fminf(in->period,1000));
  if(softwareWave){

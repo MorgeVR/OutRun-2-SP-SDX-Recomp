@@ -145,6 +145,7 @@ static void playback(void){
 // Convert the positive SDL magnitude to nominal DirectInput units as SDL 2.32.10 does.
 static int di(int v){assert(abs(v)<=32767);return v*10000/32767;}
 typedef struct {int push,coeff,sat,damping,shake,centre,period;} Request;
+static int raceBoost;
 static Request run(int model,int gain,int mode,int force,int vibration,int speed,int terrain,float slide,int hit,int fade){
     Wheel *w=reset(model,gain,1);
     WheelFrame s={.race=1,.force=force,.vibration=vibration};
@@ -159,7 +160,7 @@ static Request run(int model,int gain,int mode,int force,int vibration,int speed
     f.spring=unit(f.spring)*scale;f.saturation=unit(f.saturation)*scale;
     f.damper=unit(f.damper)*scale;f.sine=unit(f.sine)*scale;
     memset(captured,0,sizeof(captured));
-    wheelSend(0,&f,mode+1);
+    f.race=1;w->control.boost=raceBoost;wheelSend(0,&f,mode+1);
     Request out={
         abs(di(captured[0].constant.level)),
         di(captured[1].condition.right_coeff[0]),
@@ -263,13 +264,72 @@ static void outputTests(void){
  assert(wheelTest(0,1,6));now+=600;wtWatchTest();assert(!w->testing&&!w->on[0]);
  puts("PASS: native axis and device matching, SDL and DirectInput direction, expiry, cutoff, failure and retry");
 }
+static void boostTests(void){
+ for(int i=0;i<2;i++){
+  int model=i?WT_RS50:WT_R12;
+  int reference=0;
+  for(int b=0;b<=4;b++){
+   Wheel *w=reset(model,5,0);
+   w->control=(WTControl){.method=WT_ENHANCED,.boost=b};
+   connected=1;simulatedSteer=2500;
+   assert(wheelTest(0,0,7));int pulse=captured[0].constant.level;
+   if(!b)reference=pulse;
+   assert(pulse&&pulse==reference);now+=160;wtWatchTest();assert(!testActive.value);
+   WheelForces in={.spring=.55f,.saturation=.88f,.period=25};
+   WTFilter filter={0};
+   WTMix idle=wtMix(&filter,model,w->control,&in,0,now,now,0,.05f,0);
+   assert(!idle.torque&&!idle.wave);
+   for(int step=0;step<=1000;step++){
+    float strength=step*.001f;
+    float level=wtAmplitude(.05f,strength,b)*strength;
+    assert(level>=.05f*strength-.000001f&&level<=.050001f);
+    if(b)assert(level+.000001f>=wtAmplitude(.05f,strength,b-1)*strength);
+   }
+  }
+ }
+ puts("PASS: boost leaves neutral and test pulse unchanged, respects limit and increases monotonically");
+}
+static void directDriveTests(void){
+ assert(wtOutputModel(0x046d,0xc276,NULL)==WT_RS50);
+ assert(wtOutputModel(0x046d,0xc272,"Logitech RS50 Base")==WT_RS50);
+ assert(!wtOutputModel(0x046d,0xc272,"Logitech PRO Racing Wheel"));
+ assert(!wtOutputModel(0x046d,0xc275,"RS50")&&!wtOutputModel(0x046d,0xc274,"RS50"));
+ assert(!wtOutputModel(0x046d,0xc278,"RS Shifter")&&!wtOutputModel(0x046d,0xc273,"Racing Adapter"));
+ assert(!wtOutputModel(0x046d,0xc276,"Logitech RS50 Pedals"));
+ assert(!wtOutputModel(0x346e,0xff,"MOZA R12")&&wtOutputModel(0x346e,0x1c,NULL)==WT_R12);
+ assert(wheelUseX(0x046d,0xc276,1)&&!wheelUseX(0x046d,0xc276,2));
+ for(int k=0;k<2;k++){
+  int model=k?WT_RS50:WT_R12;
+  reset(model,5,1);
+  WheelFrame s={.method=WT_ENHANCED,.force=defaults.force,.vibration=defaults.vibration};
+  memcpy(s.haptic,defaults.haptic,sizeof(s.haptic));s.car.speed=160;
+  memset(&feel,0,sizeof(feel));
+  WheelForces in=raceForces(&s,1000,.01f,NULL);in.race=1;
+  float prior=0;
+  printf("%s 15 deg 900 lock, 160 km/h 5%%: ",wtPreset(model)->name);
+  for(int b=0;b<=4;b++){
+   WTControl o={.method=WT_ENHANCED,.boost=b};WTFilter f={0};
+   assert(!wtMinimum(model,o));
+   WTMix r=wtMix(&f,model,o,&in,15.f/450,100,100,0,.05f,0);
+   assert(-r.torque>prior&&-r.torque+r.wave<=.050001f);prior=-r.torque;
+   printf("%d%% -> %+.3f%% ",100+b*25,100*r.torque);
+   Wheel *w=native(1);w->model=model;wtDefaults(&wt,model);wt.gain=5;
+   w->control.boost=b;
+   wtMixSend(0,&in,1,.05f,now);assert(written>0&&written<=500);
+   wheelStop();assert(!written);
+   w=reset(model,5,1);w->control=o;wtMixSend(0,&in,1,.05f,now);
+   assert(captured[0].constant.level>0&&captured[0].constant.level<=1638);wheelStop();
+  }
+  puts("");
+ }
+}
 static void softwareTests(void){
- int count=0;int models[]={920,923,300,0,12};
- for(int i=0;i<65536;i++){
+ int count=0;int models[]={920,923,300,0,WT_R12,WT_RS50};
+ for(int i=0;i<0x50000;i++){
   WTControl o=wtUnpack(i);assert(wtOptionsOK(o));
   if(wtPack(o)==i)count++;else assert(!wtPack(o));
  }
- assert(count==864&&!wtPack(wtUnpack(-1))&&!wtPack(wtUnpack(65537)));
+ assert(count==4320&&!wtPack(wtUnpack(-1))&&!wtPack(wtUnpack(0x50001)));
  assert(wtMinimum(923,(WTControl){0})==15&&wtMinimum(300,(WTControl){0})==5&&!wtMinimum(12,(WTControl){0}));
  assert(wtDegrees(300,(WTControl){0})==1080);
  WheelForces in={.spring=.55f,.saturation=.90f,.period=35};
@@ -282,19 +342,21 @@ static void softwareTests(void){
  o.centre=3;assert(!wtMix(&filter,923,o,&in,.5f,120,120,3,.05f,0).torque);
  assert(!wtMix(&filter,923,o,&in,NAN,140,140,3,.05f,0).torque&&!filter.valid);
  int cases=0;
- for(int m=0;m<5;m++)for(int method=1;method<=2;method++)for(int g=5;g<=20;g*=2){
+ for(int m=0;m<6;m++)for(int method=1;method<=2;method++)for(int g=5;g<=20;g*=2){
   reset(models[m],g,1);
   for(int j=0;j<8;j++)for(int k=0;k<9;k++)for(int l=0;l<4;l++){
-   o=(WTControl){method,j,k,l};filter=(WTFilter){0};
+   for(int boost=0;boost<=4;boost++){
+   o=(WTControl){method,j,k,l,boost};filter=(WTFilter){0};
    for(int a=-40;a<=40;a++){
     float pos=a*.025f;
-    in=(WheelForces){.spring=1,.saturation=1,.centre=-pos,.constant=sin(a),.damper=1,
+    in=(WheelForces){.race=1,.spring=1,.saturation=1,.centre=-pos,.constant=sin(a),.damper=1,
        .sine=fabsf(cosf(a)),.terrain=.3f,.period=a+40};
     Uint32 t=0xffffff00u+10*(a+40);
     r=wtMix(&filter,models[m],o,&in,pos,t,t,3,wtLimit(),method==2);
     assert(isfinite(r.torque)&&r.wave>=0&&fabsf(r.torque)+r.wave<=wtLimit()+.000001f);
     if(method==2)assert(!r.wave);
     cases++;
+    }
    }
   }
  }
@@ -311,10 +373,10 @@ static void softwareTests(void){
  printf("PASS: %d software mixes, %d setups, kerbs, impact direction and decay\n",cases,count);
 }
 int main(void){
-    softwareTests();
+    boostTests();directDriveTests();softwareTests();
     outputTests();
     playback();
-    int models[]={300,29,920,923,WT_R12},gains[]={0,5,10,20};
+    int models[]={300,29,920,923,WT_R12,WT_RS50},gains[]={0,5,10,20};
     int terrain[]={0,GROUND_ROUGH,GROUND_KERB,GROUND_EDGE};
     assert(wtIdentify(0x044f,0xb66e,NULL)==300);
     assert(wtIdentify(0x046d,0xc266,NULL)==923);
@@ -328,8 +390,9 @@ int main(void){
     assert(wtIdentify(0x0000,6,"R12")==0);
     int trials=0;
     int noSat[4]={0}; double maxExtra[4]={0};
-    static Request base[5][4][9][4][7][2][3][4];
-    for(int m=0;m<5;m++)for(int g=0;g<4;g++)for(int mode=0;mode<4;mode++)
+    static Request base[6][4][9][4][7][2][3][4];
+    for(raceBoost=0;raceBoost<=4;raceBoost++)
+    for(int m=0;m<6;m++)for(int g=0;g<4;g++)for(int mode=0;mode<4;mode++)
     for(int speed=0;speed<=320;speed+=40)for(int t=0;t<4;t++)
     for(int slide=-45;slide<=45;slide+=15)for(int hit=0;hit<=1;hit++)
     for(int fade=0;fade<=100;fade+=50)for(int j=0;j<4;j++){
@@ -351,11 +414,12 @@ int main(void){
         assert(extra<=1.e-8);
         ++trials;
     }
+    raceBoost=0;
     printf("Passed %d combinations. Profile 0 = Classic, 1 = spring, 2 = road, 3 = both.\n",trials);
     for(int i=0;i<4;i++)printf("No-saturation bound, mode %d: %d / %d exceed, max +%.4f pct points\n",
                                i,noSat[i],trials/4,maxExtra[i]*.01);
     printf("model %% B lock  slope    cap    15deg  flat   rough  kerb (nominal percent)\n");
-    for(int m=0;m<5;m++)for(int g=1;g<4;g++)for(int mode=0;mode<4;mode++)
+    for(int m=0;m<6;m++)for(int g=1;g<4;g++)for(int mode=0;mode<4;mode++)
         printTrial(models[m],gains[g],mode,m==0?1080:900);
     return 0;
 }

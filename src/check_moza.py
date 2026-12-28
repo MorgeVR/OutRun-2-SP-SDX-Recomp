@@ -1,4 +1,4 @@
-"""Simulate MOZA USB devices on Windows using the launcher's MinGW/SDL2 toolchain."""
+"""Simulate MOZA and Logitech direct drive USB devices on Windows using the launcher's MinGW/SDL2 toolchain."""
 from pathlib import Path
 import os, shutil, subprocess, tempfile
 
@@ -8,16 +8,17 @@ source = r"""
 #include "games/or2/src/launcher.c"
 #include <assert.h>
 
-static int attach(int pid,const char *name,int wheel){
+static int attachVID(int vid,int pid,const char *name,int wheel){
  SDL_VirtualJoystickDesc v={0};
  v.version=SDL_VIRTUAL_JOYSTICK_DESC_VERSION;
  v.type=wheel?SDL_JOYSTICK_TYPE_WHEEL:SDL_JOYSTICK_TYPE_UNKNOWN;
- v.vendor_id=0x346e;v.product_id=pid;v.name=name;
+ v.vendor_id=vid;v.product_id=pid;v.name=name;
  v.naxes=wheel?8:3;v.nbuttons=wheel?40:0;v.nhats=wheel?1:0;
  int i=SDL_JoystickAttachVirtualEx(&v);
  assert(i>=0&&SDL_JoystickIsVirtual(i));
  return i;
 }
+static int attach(int pid,const char *name,int wheel){return attachVID(0x346e,pid,name,wheel);}
 static void setAxis(SDL_Joystick *js,int i,int value){
  assert(!SDL_JoystickSetVirtualAxis(js,i,(Sint16)value));
  SDL_JoystickUpdate();
@@ -56,9 +57,11 @@ static void simulate(int baseID,int pedalID){
  assert(!d.stage&&!d.p.gain&&!d.noForce&&!strcmp(d.p.pedals,usb));
  d.crp=2;calibrate(&d,w,p);
  d.p.keys[4]=33;
+ wtCycleOutput(&d);assert(d.p.gain==5);
+ assert(wtCanForce(wi)&&!wtCanForce(pi));
  assert(wtSaveAt(guid,&d.p,0)&&wtInstall(guid,&d.p));
  SDL_GameController *pad=SDL_GameControllerOpen(wi);
- assert(pad&&wtPad(pad)&&!wtIndex(pi)&&wtIndex(wi));
+ assert(wt.gain==5);assert(pad&&wtPad(pad)&&!wtIndex(pi)&&wtIndex(wi));
  assert(wtTrigger(pad,1)==0); /* brake held on first connection */
  setAxis(p,2,-32768);assert(!wtTrigger(pad,1)&&!wtTrigger(pad,0));
  setAxis(p,2,12000);setAxis(p,0,-32768);
@@ -94,18 +97,61 @@ static void simulate(int baseID,int pedalID){
  wtActive=0;
  printf("PASS R12 346e:%04x and CRP2 346e:%04x, USB / base / save / hotplug\n",baseID,pedalID);
 }
+static void simulateRS50(int pid,const char *name){
+ int pi=attach(0x11,"MOZA CRP2 Pedals",0);
+ int si=attachVID(0x044f,0xb660,"Thrustmaster TH8A Shifter",0);
+ int wi=attachVID(0x046d,pid,name,1);
+ SDL_Joystick *w=SDL_JoystickOpen(wi),*p=SDL_JoystickOpen(pi);assert(w&&p);
+ char guid[33],usb[33],lever[33];wtDeviceGuid(wi,guid);wtDeviceGuid(pi,usb);wtDeviceGuid(si,lever);
+ assert(wtModel(wi)==WT_RS50&&wtCanForce(wi)&&!wtCanForce(pi)&&!wtCanForce(si));
+ WTDraft slots[WT_SLOTS],d;
+ wtProfiles(slots,&d,guid,8,wi);
+ assert(!d.noForce&&!d.p.gain&&d.model==WT_RS50&&!*d.p.pedals);
+ strcpy(d.p.pedals,usb);strcpy(d.p.shifter,lever);d.crp=2;
+ calibrate(&d,w,p);
+ d.p.keys[0]=7;
+ const int gains[]={5,10,20,0,5};
+ for(int i=0;i<5;i++){wtCycleOutput(&d);assert(d.p.gain==gains[i]);}
+ assert(wtSaveAt(guid,&d.p,0)&&wtInstall(guid,&d.p)&&wt.gain==5);
+ wtProfiles(slots,&d,guid,8,wi);
+ assert(d.stage==5&&d.p.gain==5&&!strcmp(usb,d.p.pedals)&&!strcmp(lever,d.p.shifter));
+ assert(!wtIndex(pi)&&!wtIndex(si)&&wtIndex(wi));
+ SDL_GameController *pad=SDL_GameControllerOpen(wi);assert(pad&&wtPad(pad));
+ assert(!SDL_JoystickSetVirtualButton(w,7,1));SDL_GameControllerUpdate();
+ assert(SDL_GameControllerGetButton(pad,SDL_CONTROLLER_BUTTON_START));
+ setAxis(p,2,-32768);assert(!wtTrigger(pad,0)&&!wtTrigger(pad,1));
+ setAxis(p,0,-32768);assert(wtTrigger(pad,0)==32767);
+ setAxis(w,0,-30000);assert(wtSteering(pad)==-32767);
+ wtClosePedals();SDL_GameControllerClose(pad);
+ int extra=attachVID(0x046d,pid,name,1);
+ assert(!wtCanForce(wi)&&!wtCanForce(extra));
+ assert(wtInstall(guid,&d.p)&&!wt.gain);
+ assert(!SDL_JoystickDetachVirtual(extra));
+ assert(wtCanForce(wi)&&wtInstall(guid,&d.p)&&wt.gain==5);
+ SDL_JoystickClose(p);SDL_JoystickClose(w);
+ assert(!SDL_JoystickDetachVirtual(wi));assert(!SDL_JoystickDetachVirtual(si));assert(!SDL_JoystickDetachVirtual(pi));
+ wtActive=0;
+ printf("PASS RS50 046d:%04x + USB CRP2 + TH8A, F cycle, buttons, steer, pedals, save, duplicate block\n",pid);
+}
 int main(void){
  SDL_SetMainReady();SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,"1");
  assert(!SDL_Init(SDL_INIT_GAMECONTROLLER));
- for(int i=0;i<SDL_NumJoysticks();i++)if(wtCRP(i)||wtModel(i)==WT_R12){
-  fprintf(stderr,"Disconnect physical MOZA R12 and CRP pedals for this virtual test.\n");
+ for(int i=0;i<SDL_NumJoysticks();i++)if(wtCRP(i)||wtModel(i)==WT_R12||wtModel(i)==WT_RS50){
+  fprintf(stderr,"Disconnect physical MOZA R12, CRP pedals and RS50 for this virtual test.\n");
   SDL_Quit();return 2;
  }
  wcscpy(localRoot.path,L".");
  assert(wtCRPKind(0x346e,1,"MOZA CRP")==1);
  assert(wtCRPKind(0x346e,0x11,NULL)==2);
  assert(!wtCRPKind(0x046d,1,"CRP2"));
- simulate(6,1);simulate(0x16,0x11);
+ simulate(6,1);simulate(0x16,0x11);simulate(0x1c,0x11);
+ simulateRS50(0xc276,"Logitech G HUB RS50");
+ simulateRS50(0xc272,"Logitech RS50 Base for PlayStation/PC");
+ int blocked=attachVID(0x046d,0xc275,"Logitech RS50",1);
+ char guid[33];wtDeviceGuid(blocked,guid);
+ WTDraft slots[WT_SLOTS],d;wtProfiles(slots,&d,guid,8,blocked);
+ assert(d.noForce);wtCycleOutput(&d);assert(!d.p.gain&&d.notice);
+ assert(!SDL_JoystickDetachVirtual(blocked));
  SDL_Quit();return 0;
 }
 """
