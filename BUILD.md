@@ -27,6 +27,8 @@ Use `--graphics` for the graphics check alone on an installed copy. A failed dri
 
 The optional offline folder must contain every archive listed in packages.lock under its exact filename. It is also accepted as the first argument after --upgrade. Package URLs are the filenames appended to https://repo.msys2.org/mingw/mingw64/. A missing or mismatched package stops setup. Do not ignore a checksum failure. Rebuilds generate a new local copy from the verified revision. The compiler runs with the portable tools and system folders on PATH.
 
+Compiled objects are kept in Local/build-cache and reused when the compiler, its options and the preprocessed source are identical. The folder can be deleted at any time.
+
 Configuration arguments are the zero-based monitor, profile, resolution and target Hz. Profiles 0–3 are Arcade Original, Arcade Plus, Deluxe and Sunset Edition. Resolutions 0–5 are 720p, 900p, 1080p, 1440p, 1800p and 2160p. IDs 6–10 are 2560×1080, 3440×1440, 3840×1600, 3840×1080 and 5120×1440. Choose 60 or 120 Hz. Your Windows display mode and driver must support the requested presentation rate.
 
 Run `--doctor` after installing or moving the kit. It checks the installed version, required files, all game file hashes, the native settings parser and the graphics driver. It does not start a race or benchmark the GPU. An unreadable profile blocks configuration. Keep a copy and use a known good settings backup.

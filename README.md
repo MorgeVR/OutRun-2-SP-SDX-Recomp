@@ -33,6 +33,20 @@ The renderer chooses capabilities automatically. Drivers with complete NVIDIA ve
 
 The alternate path has been exercised on Mesa llvmpipe and on NVIDIA hardware. Physical AMD and Intel cards still need testing. For a graphics report include the GPU, driver version and the lines beginning with `[graphics]` from Local/setup.log. Remove private paths before sharing.
 
+## Headset and 3D screen
+
+**Display** on the start menu picks how Single Player is shown, and is remembered. **VR headset** plays on an OpenXR headset connected to the PC: races are in 3D around you, with head tracking, and menus appear on a screen in front of you. **3D screen** shows a side by side picture for a 3D display. **Flat** is the usual picture, and what Split Screen always uses. Start-VR.cmd and Start-3D.cmd open the start menu with that mode already picked.
+
+* Install and build the kit as usual first. Set your headset's software as the active OpenXR runtime and connect it before starting.
+* The **View** button changes between **Exterior**, **Interior**, **Dash** and **Front of car**. A click of the right stick is the game's own View button. The four views need the game's normal camera behind the car.
+* Pause a race and choose **VR seat & camera**, then **Adjust VR seat**. The race stands still while you move the seat and look around. Each car keeps its own positions in Local/vr-seat.txt.
+* In the car, the driver and passenger get modelled hands, lower legs and shoes, which the game leaves out. **Hands & feet** on the same page turns them off. On a 3D screen, **3D, camera & Photo Mode** has the **3D strength**.
+* Press **Home** to recentre.
+* Some enhanced effects are off in both modes: ambient occlusion, reflections, shadow maps and TAA.
+* Click both sticks, or press **Insert**, to save a picture of each eye and list its effects in Local/runtime.log. Include these when something looks doubled or out of place.
+
+Tested on a Meta Quest 3 through Virtual Desktop's OpenXR runtime with a GeForce GTX 1080 Ti. Other headsets, OpenXR runtimes and graphics cards have not been tried. Scenery far behind you can be missing, because the game only draws what lies ahead.
+
 ## Your local copy
 
 Everything created during use stays under **Local**. Move the entire extracted folder while the game is closed. Make one shortcut to Start.exe. Recreate that shortcut after moving if necessary.

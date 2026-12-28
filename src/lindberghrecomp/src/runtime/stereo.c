@@ -228,7 +228,7 @@ static GLint    g_menu_vp[4];           /* this frame's first sub-viewport a scr
 
 /* ---- the recording ---- */
 enum { OP_CALL, OP_UNMAP, OP_PTR };
-typedef struct { unsigned char kind; HleId id; HleHandler fn; uint32_t va, n; GLenum target; } Op;
+typedef struct { unsigned char kind, sprite; HleId id; HleHandler fn; uint32_t va, n; GLenum target; } Op;
 static Op      *g_ops;
 static unsigned g_nops, g_cap;
 static uint32_t g_arena;                /* guest memory for arguments and copies */
@@ -400,10 +400,181 @@ static void view_matrices(const float *p, float *eye0)
  * ~2 ms a frame when every call loaded it. */
 static int g_proj_dirty;
 
+#include "or2_eye.h"
+static int   g_or2;                     /* this game's own stereo path (or2_eye.h) */
+static float g_or2_sep = 0.12f, g_or2_screen = 6.0f;   /* eye separation, and the display's distance, in metres */
+enum { EYE_PLAIN, EYE_WORLD, EYE_HUD, EYE_SKY, EYE_NEAR, EYE_DROP };
+static float g_or2_fixed[16] = { 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1 };  /* in front of GL_PROJECTION, for draws without a program */
+static float g_or2_hud = 3.0f;          /* how far the race display floats on a 3D screen */
+static float g_or2_view[16];            /* the race camera, world to camera, as the game last set it */
+static unsigned g_or2_view_frame = ~0u - 8;
+static float g_or2_level[16];           /* this picture's camera space, turned upright */
+static unsigned g_or2_level_frame = ~0u;
+static float g_or2_lens[16];            /* the projection of the last world draw */
+static float g_or2_normal[2];           /* its lens before it is widened for the headset */
+static int   g_or2_race, g_vr_world;    /* decided once a frame */
+static unsigned g_or2_again;            /* tells one drawing of the same picture from the next (stereo_seat_show) */
+static float g_vr_scale = 1, g_vr_up, g_vr_back;
+static unsigned g_or2_draws[2], g_or2_plain, g_or2_programs, g_or2_refused;
+static void (GLAPIENTRY *g_or2_load)(GLenum, GLuint, GLsizei, const GLubyte *);
+
+static void mat_identity(float *m);
+static void mat_mul(float *out, const float *a, const float *b);
+#include "or2_xr.h"
+
+#include "or2_seat.h"
+static void limb_turn(void);
+static int limb_head_off(void);
+
+static float or2_shift(int eye) { return (eye ? -0.5f : 0.5f) * g_or2_sep; }
+
+/* Turns camera space upright, keeping where the camera looks: the game tips
+ * and rolls its camera, and a headset's horizon has to stay level. */
+static void or2_level(void)
+{
+    if (g_or2_level_frame == g_frame) return;       /* both eyes alike */
+    g_or2_level_frame = g_frame;
+    mat_identity(g_or2_level);
+    g_seat_live = g_vr_world && seat_try(g_or2_view, g_or2_level) ? g_seat_on : SEAT_REAR;
+    limb_turn();
+    if (g_seat_live) return;
+    mat_identity(g_or2_level);
+    float up[3] = { g_or2_view[4], g_or2_view[5], g_or2_view[6] };
+    float n = sqrtf(up[0] * up[0] + up[1] * up[1] + up[2] * up[2]);
+    if (n > 0.5f) {
+        for (int i = 0; i < 3; i++) up[i] /= n;
+        float f[3] = { up[2] * up[0], up[2] * up[1], -1 + up[2] * up[2] };    /* straight ahead, less its rise */
+        float m = sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
+        if (m > 0.2f) {
+            for (int i = 0; i < 3; i++) f[i] /= m;
+            float r[3] = { f[1] * up[2] - f[2] * up[1], f[2] * up[0] - f[0] * up[2], f[0] * up[1] - f[1] * up[0] };
+            for (int i = 0; i < 3; i++) { g_or2_level[i * 4] = r[i]; g_or2_level[i * 4 + 1] = up[i]; g_or2_level[i * 4 + 2] = -f[i]; }
+        }
+    }
+    const float *off = g_seat_on == SEAT_REAR ? seat_now() : seat_usual[SEAT_REAR];
+    g_or2_level[12] = -off[0]; g_or2_level[13] = -g_vr_up - off[1]; g_or2_level[14] = -g_vr_back - off[2];
+}
+
+static void or2_frustum(const float t[4], float p10, float p14, float *e)
+{
+    memset(e, 0, 64);
+    seat_clip(&p10, &p14);
+    e[0] = 2 / (t[0] + t[1]); e[5] = 2 / (t[2] + t[3]);
+    e[8] = (t[1] - t[0]) / (t[1] + t[0]); e[9] = (t[3] - t[2]) / (t[3] + t[2]);
+    e[10] = p10; e[11] = -1; e[14] = p14;
+}
+
+/* How far along the camera's view a light seen at this place on the screen is,
+ * were it a little above the road the camera looks down on. */
+static float fx_ground(const float *box)
+{
+    if (g_or2_lens[0] == 0 || g_or2_lens[5] == 0) return 1000;
+    or2_level();
+    const float x = (box[0] + box[2]) / 2 / g_or2_lens[0], y = (box[1] + box[3]) / 2 / g_or2_lens[5];
+    const float rise = g_or2_level[1] * x + g_or2_level[5] * y - g_or2_level[9];
+    if (rise > -0.007f) return 1000;
+    const float d = -1.4f / rise;
+    return d < 3 ? 3 : d;
+}
+
+/* What takes the game's clip space to an eye's, for a kind of draw. */
+static void or2_matrix(int eye, int kind, const float *P, const float *box, float *M)
+{
+    mat_identity(M);
+    if (kind == EYE_PLAIN || kind == EYE_DROP) return;
+    const float *lens = g_or2_lens;
+    if (!g_vr_world) {
+        float sh = or2_shift(eye);
+        if (kind == EYE_WORLD) {
+            float r[16];
+            eye_rows(P, sh, g_or2_screen, r);
+            M[8] = r[2]; M[12] = r[3];
+        } else M[12] = lens[0] * sh * ((kind == EYE_HUD ? 1 / g_or2_hud : kind == EYE_NEAR ? 1 / fx_ground(box) : 0) - 1 / g_or2_screen);
+        return;
+    }
+    float view[16], t[4], e[16], S[16];
+    or2_level();
+    vr_eye(eye, g_vr_scale, kind == EYE_SKY, view, t);
+    if (kind == EYE_WORLD) {
+        or2_frustum(t, P[10], P[14], e);
+        mat_mul(e, e, view);
+        mat_mul(e, e, g_or2_level);
+        if (!lg_stereo_clip_reprojection(P, e, M)) mat_identity(M);
+        return;
+    }
+    memset(S, 0, sizeof S);
+    S[15] = 1;
+    if (kind == EYE_HUD) {              /* a sheet in front of the player, 60 degrees across */
+        const float d = 3.0f * g_vr_scale;
+        S[0] = d * 0.577f * (g_seat_live && g_seat_live != SEAT_FRONT ? 0.9f : 1); S[5] = S[0] * GAME_H / GAME_W; S[14] = -d;
+        if (g_seat_live && g_seat_live != SEAT_FRONT) S[13] = d * 0.18f;     /* above the dashboard */
+        or2_frustum(t, -1.0002f, -0.10001f, e);
+        mat_mul(e, e, view);
+    } else {                            /* a glare the game placed by its own lens: back where it belongs, at its usual size */
+        const float d = kind == EYE_NEAR ? fx_ground(box) : 1000, k = box && g_or2_normal[1] > 0 && lens[5] > 0 ? lens[5] / g_or2_normal[1] : 1;
+        const float x = box ? (box[0] + box[2]) / 2 : 0, y = box ? (box[1] + box[3]) / 2 : 0;
+        float turn[16];
+        if (lens[0] == 0 || lens[5] == 0) return;
+        S[0] = d * k / lens[0]; S[12] = d * x * (1 - k) / lens[0];
+        S[5] = d * k / lens[5]; S[13] = d * y * (1 - k) / lens[5];
+        S[14] = -d;
+        or2_frustum(t, lens[10], lens[14], e);
+        mat_mul(e, e, view);
+        memcpy(turn, g_or2_level, sizeof turn); if (kind == EYE_SKY) turn[12] = turn[13] = turn[14] = 0;
+        mat_mul(e, e, turn);
+    }
+    mat_mul(M, e, S);
+}
+
+/* The host's side: the race camera each frame it is used, its usual lens,
+ * and whether the headset is showing the world. */
+void stereo_or2_camera(const float view[16]) { memcpy(g_or2_view, view, 64); g_or2_view_frame = g_frame; }
+int stereo_vr_world(void) { return g_vr_world; }
+void stereo_or2_lens(float *x, float *y) { *x = g_or2_normal[0]; *y = g_or2_normal[1]; }
+
+static void GLAPIENTRY or2_load_program(GLenum target, GLuint id, GLsizei n, const GLubyte *text)
+{
+    const char *why = "empty";
+    char *made = text && n > 0 ? eye_program((const char *)text, (size_t)n, &why) : NULL;
+    if (made) {
+        while (glGetError() != GL_NO_ERROR) ;
+        g_or2_load(target, id, (GLsizei)strlen(made), (const GLubyte *)made);
+        GLint at = -1;
+        glGetIntegerv(GL_PROGRAM_ERROR_POSITION_ARB, &at);
+        free(made);
+        if (at < 0) { g_or2_programs++; return; }
+        while (glGetError() != GL_NO_ERROR) ;
+        why = "the driver refused it";
+    }
+    if (g_or2_refused++ < 4) fprintf(stderr, "[3d] vertex program %u left alone: %s\n", id, why);
+    g_or2_load(target, id, n, text);
+}
+
+void stereo_hook_programs(void)
+{
+    if (!g_or2 || g_or2_load || !glLoadProgramNV) return;
+    g_or2_load = glLoadProgramNV;
+    glLoadProgramNV = or2_load_program;
+    fprintf(stderr, "[3d] on: separation %.3f, screen at %.2f\n", g_or2_sep, g_or2_screen);
+}
+
+/* The eye matrix in the programs' registers, sent only when it changes. */
+static void or2_registers(const float rows[16])
+{
+    static float had[16];
+    static int sent;
+    if (sent && !memcmp(had, rows, 64)) return;
+    memcpy(had, rows, 64); sent = 1;
+    for (int i = 0; i < 4; i++) glProgramEnvParameter4fvARB(GL_VERTEX_PROGRAM_ARB, EYE_REG + i, rows + 4 * i);
+}
+
 static void load_projection(void)
 {
     g_proj_dirty = 0;
     float m[16];
+    if (g_or2) {
+        mat_mul(m, g_or2_fixed, g_proj[g_proj_top]);
+    } else
     if (g_mv) view_matrices(g_proj[g_proj_top], m);
     else effective_projection(g_proj[g_proj_top], g_loaded_hud, m);
     if (g_mode != GL_PROJECTION) glMatrixMode(GL_PROJECTION);
@@ -528,7 +699,7 @@ static void fb_scale(GLuint fb, float k[2])
  * Sampling uses normalised coordinates, so nothing that reads it changes. */
 static void scale_target(GLenum textarget, GLuint tex, GLenum attachment)
 {
-    if (!tex || scaled(tex) || g_nscaled >= MAX_SCALED ||
+    if (g_or2 || !tex || scaled(tex) || g_nscaled >= MAX_SCALED ||
         (textarget != GL_TEXTURE_2D && textarget != GL_TEXTURE_RECTANGLE_ARB)) return;
     g_scaled[g_nscaled++] = tex;
     GLenum tg = textarget;
@@ -1032,6 +1203,10 @@ static const Cls *cls(HleId id)
 }
 
 static int is_draw(int kind) { return kind == K_DRAWARRAYS || kind == K_DRAWELEMENTS || kind == K_DRAWOTHER || kind == K_DRAWMULTIELEMENTS || kind == K_DRAWMULTIARRAYS; }
+
+#include "or2_fx.h"
+#include "or2_limbs.h"
+#include "or2_display.h"
 
 /* Returns 1 when it did the call's work itself. */
 /* Is this 2D draw the game's sight? Learns it, and says whether to skip it. */
@@ -1641,6 +1816,20 @@ static int transform_call(CPU *c, HleId id, const char *n)
         if(k==K_BEGIN)g_skip_begin=1;
         return 1;
     }
+    if (g_or2 && (k == K_CLEAR || k == K_COPYTEXSUB || k == K_COPYTEX)) {
+        /* The game leaves its picture's colour to be painted over; from the
+         * headset there can be gaps, which would keep the last picture. */
+        static unsigned cleared[2] = { ~0u, ~0u };
+        if (g_vr_world && k == K_CLEAR && (A32(0) & GL_DEPTH_BUFFER_BIT) && g_game_fb && g_vp[2] == GAME_W && g_vp[3] == GAME_H && cleared[g_eye] != g_frame + g_or2_again) {
+            cleared[g_eye] = g_frame + g_or2_again;
+            glPushAttrib(GL_COLOR_BUFFER_BIT);
+            glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+            glClearColor(0, 0, 0, 1);
+            glClear(GL_COLOR_BUFFER_BIT);
+            glPopAttrib();
+        }
+        return 0;
+    }
     if (g_on && (k == K_COPYTEXSUB || k == K_COPYTEX)) return copy_wide_screen(c, k) || copy_from_eyes(c, k);
     /* A copy of the screen drawn back over a world drawn this frame (a post
      * effect) would flatten it to one eye's picture: left out. Over no world
@@ -1655,7 +1844,7 @@ static int transform_call(CPU *c, HleId id, const char *n)
     }
     if(k==K_DELETETEX){
         int n=AI32(0);const GLuint *names=(const GLuint *)APTR(1);
-        for(int i=0;names && i<n && i<65536;i++)screen_copy_forget(names[i]);
+        for(int i=0;names && i<n && i<65536;i++){screen_copy_forget(names[i]);if(g_or2)fx_forget(names[i]);}
     }
     if(k==K_TEXIMAGE && A32(0)==GL_TEXTURE_2D && AI32(1)==0){
         GLint tex=0;glGetIntegerv(GL_TEXTURE_BINDING_2D,&tex);screen_copy_forget((GLuint)tex);
@@ -1760,6 +1949,20 @@ static int transform_call(CPU *c, HleId id, const char *n)
         }
         return 0;
     }
+    if (k == K_FBTEX2D && g_or2) {
+        /* Framebuffer 0 is an eye's own image here, and a framebuffer the game
+         * made and deleted within the frame no longer binds on the replay:
+         * either way the call would hang the game's texture on an eye. */
+        GLint at = 0;
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &at);
+        if (!g_game_fb || (GLuint)at != g_game_fb || (GLuint)at == g_eye_fbo[0] || (GLuint)at == g_eye_fbo[1] ||
+            (g_replaying && A32(3) && !glIsTexture(A32(3)))) {
+            static int told;
+            if (told++ < 20) fprintf(stderr, "[3d] frame %u eye %d: texture %u not attached (game framebuffer %u, bound %d)\n",
+                                     g_frame, g_eye, A32(3), (unsigned)g_game_fb, at);
+            return 1;
+        }
+    }
     if (k == K_FBTEX2D) {
         if (A32(1) == GL_COLOR_ATTACHMENT0) tex_hist(A32(3), "rendered into (attached)", 0, 0);
         scale_target(A32(2), A32(3), A32(1));
@@ -1804,6 +2007,51 @@ static int transform_call(CPU *c, HleId id, const char *n)
             GLint pr = 0; glGetIntegerv(GL_CURRENT_PROGRAM, &pr);
             if (pr == skp) { if (k == K_BEGIN) g_skip_begin = 1; return 1; }
         }
+    }
+    if (g_or2 && g_on && (is_draw(k) || k == K_BEGIN)) {
+        const float *P = g_proj[g_proj_top];
+        float box[4] = { 0, 0, 0, 0 };
+        int kind = EYE_PLAIN;
+        /* The scene is drawn at the full picture size; shadows, reflections
+         * and the environment map have sizes of their own and one camera. */
+        if (g_game_fb && g_vp[0] == 0 && g_vp[1] == 0 && g_vp[2] == GAME_W && g_vp[3] == GAME_H) {
+            if (is_perspective(P)) kind = EYE_WORLD;
+            else if (g_or2_race && k == K_DRAWARRAYS && fx_batch(c, glIsEnabled(GL_VERTEX_PROGRAM_ARB))) return 1;
+            else if (g_or2_race && k != K_BEGIN && ndc_box(c, n, box) &&
+                     (!(box[0] <= -0.95f && box[2] >= 0.95f && box[1] <= -0.95f && box[3] >= 0.95f) ||
+                      /* larger than the picture: a flare's ring, not a pass over it */
+                      (!g_or2_sprite && g_tex2d_on && glIsEnabled(GL_BLEND) && (box[0] < -1.2f || box[2] > 1.2f || box[1] < -1.2f || box[3] > 1.2f)))) {
+                GLint from = 0, to = 0;
+                if (glIsEnabled(GL_BLEND)) { glGetIntegerv(GL_BLEND_SRC, &from); glGetIntegerv(GL_BLEND_DST, &to); }
+                kind = fx_kind(box, from, to);
+                if (g_vr_world && box[0] <= -0.98f && box[2] >= 0.98f && box[3] - box[1] <= 0.4f &&
+                    (box[3] >= 0.98f || box[1] <= -0.98f)) kind = EYE_DROP;     /* a cinema bar */
+            }
+        }
+        if (g_mark == g_frame && !g_replaying && glIsEnabled(GL_BLEND) && (kind == EYE_PLAIN || kind == EYE_WORLD)) fx_tell(n, c, kind, P);
+        if (g_vr_world && !g_replaying && kind == EYE_WORLD && k == K_DRAWELEMENTS && glIsEnabled(GL_VERTEX_PROGRAM_ARB)) limb_watch(P, A32(0), AI32(1), A32(2), A32(3));
+        if (g_seat_live && k == K_DRAWARRAYS && kind != EYE_WORLD && AI32(2) <= 6 && glIsEnabled(GL_BLEND)) limb_unshade();
+        if (g_seat_live && kind == EYE_WORLD && k == K_DRAWELEMENTS) {
+            if ((g_nfx_hide || g_mark == g_frame) && fx_close(c, P)) return 1;
+            or2_level();
+            if (glIsEnabled(GL_VERTEX_PROGRAM_ARB)) { if (limb_before(c, P)) return 1; glass_before(P); }
+        }
+        if (kind == EYE_DROP) return 1;
+        if (kind == EYE_WORLD) {
+            memcpy(g_or2_lens, P, 64);
+            if (!g_vr_world || P[5] > 0.75f) { g_or2_normal[0] = P[0]; g_or2_normal[1] = P[5]; }
+        }
+        float M[16], rows[16], fixed[16];
+        or2_matrix(g_eye, kind, P, box, M);
+        int program = kind != EYE_PLAIN && glIsEnabled(GL_VERTEX_PROGRAM_ARB);
+        for (int i = 0; i < 16; i++) rows[i] = M[(i & 3) * 4 + (i >> 2)];
+        if (program || kind == EYE_PLAIN) or2_registers(rows);
+        if (program) mat_identity(fixed); else memcpy(fixed, M, 64);
+        if (memcmp(fixed, g_or2_fixed, 64)) { memcpy(g_or2_fixed, fixed, 64); g_proj_dirty = 1; }
+        if (g_proj_dirty) load_projection();
+        if (kind == EYE_WORLD) g_or2_draws[g_eye]++; else g_or2_plain++;
+        if (kind == EYE_WORLD && g_vr_world && k == K_DRAWARRAYS) return fx_trim(c, P, program);
+        return 0;
     }
     if (g_on && (is_draw(k) || k == K_BEGIN)) {
         /* Screen content or not, decided per draw: 2D that is not a pass over
@@ -2008,6 +2256,8 @@ static void exec(CPU *c, HleId id, HleHandler fn)
             }
         }
         fn(c);
+        glass_after();
+        if (g_limb_next >= 0 && k == K_DRAWELEMENTS) limb_after();
     }
     if (k == K_END) {
         g_wide_bar_vertex = 0;
@@ -2036,6 +2286,10 @@ static int starts(const char *s, const char *p) { return strncmp(s, p, strlen(p)
 /* Calls whose effect outlives the frame, or whose answer the game already has. */
 static int live_only(const char *n)
 {
+    /* This game moves one framebuffer between textures within a frame (its
+     * glow's blur steps, the environment map's faces). The second eye must
+     * move it too, or each step reads the texture it is drawing into. */
+    if (g_or2 && starts(n, "glFramebufferTexture")) return 0;
     return starts(n, "glGet") || starts(n, "glIs") || starts(n, "glGen") || starts(n, "glDelete") ||
            starts(n, "glCheckFramebufferStatus") || starts(n, "glTexImage") || starts(n, "glTexSubImage") ||
            starts(n, "glCompressedTex") || starts(n, "glMapBuffer") || starts(n, "glProgramString") ||
@@ -2058,7 +2312,7 @@ static void pointer_arg(const char *n, int *idx, uint32_t *bytes, uint8_t *kind)
         { "glProgramParameter4fvNV", 2, 16 }, { "glProgramParameter4dvNV", 2, 32 },
         { "glProgramEnvParameter4fv", 2, 16 }, { "glProgramLocalParameter4fv", 2, 16 },
         { "glLightfv", 2, 16 }, { "glLightModelfv", 1, 16 }, { "glMaterialfv", 2, 16 },
-        { "glPointParameterfvARB", 1, 12 }, { "glNormal3fv", 0, 12 }, { "glVertex3fv", 0, 12 },
+        { "glPointParameterfvARB", 1, 12 }, { "glPointParameterfv", 1, 12 }, { "glNormal3fv", 0, 12 }, { "glVertex3fv", 0, 12 },
         { "glVertex2fv", 0, 8 }, { "glTexCoord2fv", 0, 8 }, { "glMultiTexCoord2fvARB", 1, 8 },
         { "glMultiTexCoord2fv", 1, 8 }, { "glVertexAttrib4fvARB", 1, 16 }, { "glClipPlane", 1, 32 },
     };
@@ -2283,7 +2537,7 @@ static void record(CPU *c, HleId id, HleHandler fn, const char *n)
         memcpy(G2H(copy), GP(A32(idx)), bytes);
         wr32(va + 4u * (uint32_t)idx, copy);
     }
-    o->kind = OP_CALL; o->id = id; o->fn = fn; o->va = va;
+    o->kind = OP_CALL; o->id = id; o->fn = fn; o->va = va; o->sprite = (unsigned char)g_or2_sprite;
 }
 
 /* With LINDBERGH_RT_DUMP: on that frame, the centre pixel of the target
@@ -2652,6 +2906,11 @@ static void replay(int eye)
     g_replaying = 1;
     /* glXMakeCurrent is outside the GL recording. Select this eye explicitly
      * before replaying GL-only commands; otherwise both passes draw into L. */
+    if (g_or2) {        /* the eye's image is its own, whatever the frame did */
+        glBindFramebuffer(GL_FRAMEBUFFER, g_eye_fbo[eye]);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g_eye_tex[eye], 0);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, g_eye_depth[eye]);
+    }
     bind_framebuffer(GL_FRAMEBUFFER,g_game_fb);
     g_proj_dirty=1;
     Arr live[ARR_COUNT];
@@ -2668,8 +2927,10 @@ static void replay(int eye)
         }
         memset(&cpu, 0, sizeof cpu);
         cpu.esp = o->va;
+        g_or2_sprite = o->sprite;
         exec(&cpu, o->id, o->fn);
     }
+    g_or2_sprite = 0;
     memcpy(g_arr, live, sizeof live);
     for(int i=0;i<ARR_COUNT;i++)if(g_arr[i].on && (g_arr[i].ptr || g_arr[i].vbo))replay_pointer(i,g_arr[i].ptr);
     g_replaying = 0;
@@ -3030,7 +3291,32 @@ void stereo_frame_end(void)
     g_flat_shown = g_flat;
     dump_targets();
     if (!g_mv && !g_wide) replay(1);
+    if (g_or2) {
+        const float *P = g_proj[g_proj_top];
+        if (g_frame % 600 == 0 || (long)g_frame == g_map_frame)
+            fprintf(stderr, "[3d] frame %u: world draws %u/%u, others %u, programs %u (%u left alone), lens %.4f %.4f depth %.6f %.6f\n",
+                    g_frame, g_or2_draws[0], g_or2_draws[1], g_or2_plain, g_or2_programs, g_or2_refused, P[0], P[5], P[10], P[14]);
+        g_or2_draws[0] = g_or2_draws[1] = g_or2_plain = 0;
+    }
     if (g_overflow) { fprintf(stderr, "[stereo] frame %u: recording overflowed %u times\n", g_frame, g_overflow); g_overflow = 0; }
+}
+
+/* The game stands still between two frames and the last one's calls are still
+ * on record: draw both eyes from them once more, for the seat and the head as
+ * they are now. */
+int stereo_seat_ready(void) { return g_on && g_or2 && vr.wanted && g_vr_world && g_nops > 0; }
+int stereo_seat_show(int recentre)
+{
+    if (!stereo_seat_ready()) return 0;
+    if (recentre) vr.recentre = 1;
+    vr_locate(1);
+    if (!vr.located) return 0;
+    g_or2_level_frame = ~0u;
+    g_or2_again += 0x1000000;
+    g_seat_again = 1;
+    replay(0); replay(1);
+    g_seat_again = 0;
+    return 1;
 }
 
 void stereo_frame_begin(void)
@@ -3038,6 +3324,17 @@ void stereo_frame_begin(void)
     aim_box_frame();
     glprof_report();
     if (!g_on) return;
+    if (g_or2) {
+        eye_targets();
+        vr_begin(g_ew, g_eh);
+        g_or2_race = g_frame - g_or2_view_frame <= 1;
+        static int was;
+        if (g_or2_race && !was) vr.recentre = 1;    /* each race starts looking down the road */
+        was = g_or2_race;
+        if (vr.wanted) vr_locate(g_or2_race);
+        g_vr_world = vr.wanted && vr.located && g_or2_race;
+        if (vr.wanted) { fx_poll_mark(); seat_poll(); }
+    }
     g_nops = 0;
     g_nfmt = 0;
     g_arena_used = 0;
@@ -3444,9 +3741,88 @@ static void present_wide_texture(int x, int y, int w, int h)
 
 /* Desktop check: both eyes side by side in the window (widescreen: the one
  * image, filling it). */
+/* One eye over the whole window: beside a headset, and behind the pause menu. */
+void stereo_show_one(int w, int h)
+{
+    if (!g_on || !g_or2) return;
+    GLint rd = 0, dr = 0;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &rd); glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &dr);
+    glPushAttrib(GL_SCISSOR_BIT);
+    glDisable(GL_SCISSOR_TEST);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, g_eye_fbo[0]); glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    glBlitFramebuffer(0, 0, g_ew, g_eh, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    glPopAttrib();
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)rd); glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)dr);
+}
+
+/* The window holds a flat picture about to be shown (the pause menu): the
+ * headset's screen gets it too, or on a 3D screen each half does. */
+void stereo_window_ready(int w, int h)
+{
+    if (!g_on || !g_or2 || w < 2 || h < 1) return;
+    if (vr.wanted) { static const GLuint window[2] = { 0, 0 }; vr_publish(window, NULL, w, h, VR_SCREEN); return; }
+    static GLuint tex, fbo; static int tw, th;
+    GLint rd = 0, dr = 0, bound = 0;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &rd); glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &dr);
+    glPushAttrib(GL_SCISSOR_BIT);
+    glDisable(GL_SCISSOR_TEST);
+    if (!fbo) { glGenFramebuffers(1, &fbo); glGenTextures(1, &tex); }
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    if (tw != w / 2 || th != h) {
+        GLint unpack = 0;
+        tw = w / 2; th = h;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound); glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpack);
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, tw, th, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glBindTexture(GL_TEXTURE_2D, (GLuint)bound); glBindBuffer(GL_PIXEL_UNPACK_BUFFER, (GLuint)unpack);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    glBlitFramebuffer(0, 0, w, h, 0, 0, tw, th, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo); glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    for (int i = 0; i < 2; i++) glBlitFramebuffer(0, 0, tw, th, i * tw, 0, (i + 1) * tw, th, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glPopAttrib();
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)rd); glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)dr);
+}
+
+/* Where the port's own overlays (the song card) go: pass i's framebuffer,
+ * its viewport and what to put before the overlay's projection. 0: no more. */
+int stereo_overlay(int i, int w, int h, unsigned *fbo, int vp[4], float m[16])
+{
+    mat_identity(m);
+    *fbo = 0; vp[0] = vp[1] = 0; vp[2] = w; vp[3] = h;
+    if (!g_on || !g_or2) return i == 0;
+    int eye = i;
+    if (vr.wanted) {
+        if (i == 0) return 1;           /* the window */
+        if (i > 2) return 0;
+        eye = i - 1;
+        *fbo = g_eye_fbo[eye]; vp[2] = g_ew; vp[3] = g_eh;
+    } else {
+        if (i > 1) return 0;
+        vp[0] = i * (w / 2); vp[2] = w / 2;
+    }
+    or2_matrix(eye, g_or2_race ? EYE_HUD : EYE_PLAIN, g_or2_lens, NULL, m);
+    return 1;
+}
+
+/* The process is about to end: the last thing to run before it does. */
+void stereo_exit(void) { vr_end(); }
+
+/* Both eyes are finished, overlays and all. */
+void stereo_publish(void)
+{
+    if (!g_on || !g_or2 || !vr.wanted) return;
+    fx_save_mark();
+    vr_publish(g_eye_fbo, g_fx_aa && g_vr_world ? g_eye_tex : NULL, g_ew, g_eh, g_vr_world ? VR_WORLD : VR_SCREEN);
+}
+
 void stereo_present_desktop(int x, int y, int win_w, int win_h)
 {
     if (!g_on) return;
+    if (g_or2 && vr.wanted) { stereo_show_one(win_w, win_h); return; }
     if (g_wide && g_wide_default_w) {
         glPushAttrib(GL_SCISSOR_BIT);
         glDisable(GL_SCISSOR_TEST);
@@ -3480,7 +3856,7 @@ void stereo_present_desktop(int x, int y, int win_w, int win_h)
     glClear(GL_COLOR_BUFFER_BIT);
     for (int i = 0; i < 2; i++) {
         glBindFramebuffer(GL_READ_FRAMEBUFFER, g_eye_fbo[i]);
-        int half = win_w / 2, h = half * g_eh / g_ew;
+        int half = win_w / 2, h = g_or2 ? win_h : half * g_eh / g_ew;   /* half-width side by side fills the display */
         if (h > win_h) h = win_h;
         int y = (win_h - h) / 2;
         glBlitFramebuffer(0, 0, g_ew, g_eh, i * half, y, i * half + half, y + h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
@@ -3560,6 +3936,22 @@ void stereo_start(void)
     void *a = guest_alloc(ARENA_SIZE, 64);
     if (!a) { fprintf(stderr, "[stereo] no guest memory for the recording - stereo off\n"); return; }
     g_arena = H2G(a);
+#ifndef LINDBERGH_OPENXR
+    {   /* each eye at the game's own size, so nothing it renders into is remade */
+        const char *v;
+        g_or2 = 1;
+        show_load();
+        stereo_eye_size(GAME_W, GAME_H);
+        v = getenv("OR2_3D_DEPTH");  if (!g_show_depth && v && atof(v) >= 0 && *v) g_or2_sep = (float)atof(v);
+        v = getenv("OR2_3D_SCREEN"); if (v && atof(v) > 0.2) g_or2_screen = (float)atof(v);
+        fx_settings();
+        v = getenv("OR2_VR");        vr.wanted = v && *v && *v != '0';
+        seat_load();
+        v = getenv("OR2_VR_SCALE");  if (v && atof(v) > 0.05) g_vr_scale = (float)atof(v);
+        v = getenv("OR2_VR_UP");     if (v) g_vr_up = (float)atof(v);
+        v = getenv("OR2_VR_BACK");   if (v) g_vr_back = (float)atof(v);
+    }
+#endif
     if (!g_sx) stereo_eye_size(1024, 1024);
     float ipd = 0.064f;
     const char *s = getenv("LINDBERGH_IPD");

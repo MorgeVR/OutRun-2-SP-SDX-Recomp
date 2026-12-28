@@ -39,12 +39,16 @@ static void sunset(HDC dc){
  pause_fill(dc,0,131,700,3,RGB(45,227,233));
 }
 static int canReturn,returnChoice,canRetry,quitRow;
+/* The camera page opens with the seat in a headset, with the strength on a 3D screen. */
+enum {X_SEAT,X_VIEW,X_HANDS,X_DEPTH};
+static int lensExtras(void){return stereo_vr_menu()?3:stereo_strength()>=0?1:0;}
+static int lensExtra(int i){return i<0||i>=lensExtras()?-1:stereo_vr_menu()?i:X_DEPTH;}
 static int or_count(void){
  if(page==TIME_TRIAL)return 8;
  if(page==HOME)return (split_id?8:14)+canReturn+canRetry;
- const int rows[]={11,10,11,PAD_COUNT+4,2,2,12,4,4,7,8,7,16,7,4,7,0,6};return rows[page];
+ const int rows[]={11,10,11,PAD_COUNT+4,2,2,12,4,4,7,8,7,16,7,4,7,0,6};return rows[page]+(page==LENS?lensExtras():0);
 }
-static int or_step(void){return page==TIME_TRIAL?32:split_id&&page==HOME?41:page==MIXER?49:page==KEYS?36:page==PAD?29:page==COAST?26:page==VIDEO?39:page==HOME?(or_count()==16?25:or_count()==15?27:or_count()==14?29:or_count()==13?31:or_count()==12?33:36):page>=ARCADE?55:page==FEEDBACK?33:72;}
+static int or_step(void){return page==TIME_TRIAL?32:split_id&&page==HOME?41:page==LENS&&lensExtras()?(lensExtras()>1?44:56):page==MIXER?49:page==KEYS?36:page==PAD?29:page==COAST?26:page==VIDEO?39:page==HOME?(or_count()==16?25:or_count()==15?27:or_count()==14?29:or_count()==13?31:or_count()==12?33:36):page>=ARCADE?55:page==FEEDBACK?33:72;}
 static int or_top(void){return page==TIME_TRIAL?296:page==PERFORMANCE?345:page==COAST?134:split_id&&page==HOME?182:page==RADIO?237:page==HOME?148:(page==QUIT_GAME||page==RELOAD)?208:page>=FEEDBACK?148:148;}
 static int or_hit(int x,int y,int *dir){
  int w,h;SDL_GetWindowSize(g_win.win,&w,&h);
@@ -69,8 +73,23 @@ static const wchar_t *or_label(int i,wchar_t *v){
  {L"01    Best score",L"02    Runner-up",L"03    Third place",L"Runs started",L"Top speed",L"Distance driven",L"Back to pit stop"},
  {L"Graphics profile",L"Ambient occlusion  /  GTAO",L"Contact shadows",L"Enhanced car paint",L"Enhanced water",L"God rays",L"Anti-aliasing",L"Enhanced bloom",L"Color grading",L"Dynamic shadows",L"HD surface detail",L"Car shadow strength",L"Car shadow softness",L"Advanced graphics",L"Reset profile",L"Apply settings"}};
  if(!split_id&&page==HOME&&i==or_count()-3-canReturn)return L"Time Attack Deluxe";
- if(page==HOME&&i==or_count()-2-canReturn)return L"Camera & Photo Mode";
+ if(page==HOME&&i==or_count()-2-canReturn)return stereo_vr_menu()?L"VR seat & camera":stereo_strength()>=0?L"3D, camera & Photo Mode":L"Camera & Photo Mode";
+ if(page==LENS&&stereo_vr_menu()&&i<2){
+   static const wchar_t *const views[]={L"Exterior",L"Interior",L"Dash",L"Front of car"};
+   int view;float at[3];stereo_seat_get(&view,at);
+   if(!i&&!stereo_seat_ready())wcscpy(v,L"In race only");
+   if(i)wcscpy(v,views[view]);
+   return i?L"VR view":L"Adjust VR seat";
+ }
+ if(page==LENS&&lensExtra(i)>=X_HANDS){
+   static const wchar_t *const hands[]={L"Off",L"On"};
+   int kind=lensExtra(i);
+   if(kind==X_HANDS)wcscpy(v,hands[stereo_hands()]);
+   if(kind==X_DEPTH)swprintf(v,64,L"%d%%",stereo_strength());
+   return kind==X_HANDS?L"Hands & feet":L"3D strength";
+ }
  if(page==LENS){
+   i-=lensExtras();
    const wchar_t *keys[]={L"Photo Mode",L"Speed FOV",L"Camera motion",L"Smooth follow",L"Restore original camera",L"Apply settings"};
    if(i==0&&!inRace())wcscpy(v,L"In race only");
    if(i>0&&i<4){if(draft.lens[i-1])swprintf(v,64,L"%d%%",draft.lens[i-1]*10);else wcscpy(v,L"Off");}
@@ -202,6 +221,7 @@ static void bandValue(HDC dc,HFONT item,int y,const wchar_t *text,COLORREF color
 static void or_draw(HDC dc,HFONT title,HFONT item,HFONT hint){
  if(page==TIME_TRIAL){taPanel(dc,title,item,hint);return;}
  const wchar_t *titles[]={L"Pit stop",L"Graphics",L"Keyboard",L"Controller",L"Exit to desktop?",L"Settings saved",L"Drivers & feedback",L"CRT shaders",L"Jukebox",L"Arcade settings",L"Audio mixer",L"Road records",L"Deluxe graphics",L"Advanced graphics",L"Performance",L"Scene detail",L"Controller rescue",L"Dynamic Camera"};
+ if(lensExtras())titles[LENS]=stereo_vr_menu()?L"VR seat & camera":L"3D & camera";
  if(returnChoice==2)titles[QUIT_GAME]=L"Restart Race?";
  else if(returnChoice)titles[QUIT_GAME]=L"Back to Start Menu?";
  if(split_id&&page==HOME)titles[HOME]=L"Versus pit stop";
@@ -262,7 +282,9 @@ static void or_draw(HDC dc,HFONT title,HFONT item,HFONT hint){
  }
  if(page==LENS){
    const wchar_t *tips[]={L"Freeze the race and frame your shot",L"Widen the view as speed increases",L"Lean into fast turns",L"Ease sudden changes in direction",L"Turn all three effects off",L"Save and return to Pit stop"};
-   pause_text(dc,hint,34,98,tips[row],ice);
+   const wchar_t *extra[]={L"Move your seat and see it change, race frozen",L"Also on the View button while racing",L"Drawn on the driver and passenger in the car",L"How far apart the two pictures are"};
+   int kind=lensExtra(row);
+   pause_text(dc,hint,34,98,kind>=0?extra[kind]:tips[row-lensExtras()],ice);
  }
  if(page==PERFORMANCE)benchPanel(dc,item,hint,ice,gold,white);
  if(page==VIDEO)pause_text(dc,hint,34,101,row==3?L"Race AA   /   Applied on resume":row==7?flowHint():L"Restart for size, mode or reflections",ice);
@@ -285,7 +307,7 @@ static void or_draw(HDC dc,HFONT title,HFONT item,HFONT hint){
     pause_text(dc,item,51,cy,label,on?navy:white);
     if(v[0]){
       bandValue(dc,item,y,v,on?navy:ice);
-      if((page>=FEEDBACK&&page!=RECORDS&&!(page==LENS&&!i))||page==VIDEO||(page==PAD&&i<2)){
+      if((page>=FEEDBACK&&page!=RECORDS&&!(page==LENS&&(lensExtra(i)==X_SEAT||i==lensExtras())))||page==VIDEO||(page==PAD&&i<2)){
         pause_text(dc,item,W-259,cy,L"<",on?navy:ice);pause_text(dc,item,W-69,cy,L">",on?navy:ice);
       }
     }else if(on)pause_text(dc,item,W-69,cy,L">",navy);
@@ -298,7 +320,7 @@ static void or_draw(HDC dc,HFONT title,HFONT item,HFONT hint){
  if(page==RADIO)msg=L"Left / right   Browse tracks        Enter / A   Select        Esc / B   Back";
  if(page==KEYS||page==PAD)msg=L"Select to rebind. Existing inputs swap. Esc / B cancels changes.";
  if(orListen)msg=page==KEYS?L"Press a key. Esc cancels. Function keys are reserved.":L"Press a button or pedal trigger. Esc cancels. B is reserved for Back.";
- if(saveError)msg=saveError==4?L"Photo Mode is available during a race.":saveError==3?L"Music playback is available during a race.":saveError==1?L"Could not save OutRun.ini. Check write access.":L"Input unavailable. Choose another input or cancel.";
+ if(saveError)msg=saveError==4?stereo_vr_menu()?L"Start a race first.":L"Photo Mode is available during a race.":saveError==3?L"Music playback is available during a race.":saveError==1?L"Could not save OutRun.ini. Check write access.":L"Input unavailable. Choose another input or cancel.";
  pause_text(dc,hint,34,H-42,msg,saveError?RGB(255,128,95):ice);
 }
 

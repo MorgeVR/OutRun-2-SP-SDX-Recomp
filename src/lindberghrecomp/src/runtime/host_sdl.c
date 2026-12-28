@@ -901,6 +901,7 @@ void host_cabinet_input(CabinetInput *out)
     g_cab.buttons = g_auto | (g_scripted ? 0 : g_held | g_pad_held | raw_held | remote_held);
     *out = g_cab;
     if (!g_scripted) out->buttons |= g_cab_latch;
+    if(stereo_vr_view(!!(out->buttons&CAB_P1_TRIGGER)))out->buttons|=CAB_P1_TRIGGER;else out->buttons&=~CAB_P1_TRIGGER;
     if(current.refresh){
         static int held;int view=!!(out->buttons&CAB_P1_TRIGGER);
         if(view&&!held){flowReset();coast.taa=0;}held=view;
@@ -2094,7 +2095,7 @@ static void draw_crosshair_overlay(int win_w, int win_h)
 #include "photo_camera.h"
 #include "photo_filters.h"
 
-enum { PAUSE_UNAVAILABLE = -1, RESUME, RESTART, SETTINGS, ACHIEVEMENTS, HIGH_SCORES, PHOTO_MODE, MAIN_MENU, RETURN_TO_START, RETRY_RACE };
+enum { PAUSE_UNAVAILABLE = -1, RESUME, RESTART, SETTINGS, ACHIEVEMENTS, HIGH_SCORES, PHOTO_MODE, MAIN_MENU, RETURN_TO_START, RETRY_RACE, SEAT_SETUP };
 enum { PANEL_W = 700, PANEL_H = 600, ROW_TOP = 144, ROW_STEP = 68, ROW_HEIGHT = 58 };
 
 typedef struct {
@@ -2163,6 +2164,7 @@ static void pause_text(HDC dc, HFONT font, int x, int y, const wchar_t *label, C
 #include "or2_flow.h"
 #include "or2_hdr.h"
 static void pausePresent(int w,int h){
+    stereo_window_ready(w,h);
     if(!split_id&&hdr.state==PRESENT_SPLIT_SDR){
         int limit=0;
         directSource=0;
@@ -2545,6 +2547,7 @@ static void pause_set_hud(int delta)
 /* Hold the game thread at the frame boundary. Only SDL events and the frozen
  * picture are processed until a menu action returns. */
 #include "or2_viewfinder.h"
+#include "or2_seat_menu.h"
 static int hotd4_pause_loop(int w, int h)
 {
     if (w <= 0 || h <= 0) return PAUSE_UNAVAILABLE;
@@ -2591,6 +2594,7 @@ static int hotd4_pause_loop(int w, int h)
     glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, menu.frame, 0);
     int ready = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
     if (ready) {
+        stereo_show_one(w, h);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
         glReadBuffer(GL_BACK);
         glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
@@ -2721,6 +2725,15 @@ static int hotd4_pause_loop(int w, int h)
             }else if(page==HOME&&select&&row==or_count()-2-canReturn){
                 quitRow=row;page=LENS;draft=current;row=0;
             }else if(page==LENS){
+                const int vrRows=lensExtras(),row0=row,kind=lensExtra(row),d=delta?delta:1;
+                if(!back&&row<vrRows){
+                    if(kind==X_SEAT&&select){if(stereo_seat_ready()){action=SEAT_SETUP;break;}saveError=4;}
+                    else if(kind==X_VIEW&&(select||delta)){stereo_seat_view(d);stereo_seat_keep();}
+                    else if(kind==X_HANDS&&(select||delta))stereo_hands_set(!stereo_hands());
+                    else if(kind==X_DEPTH&&(select||delta)){int p=(stereo_strength()+5)/10*10+10*d;stereo_strength_set(p>200?0:p<0?200:p);}
+                    select=delta=0;
+                }
+                row-=vrRows;
                 if(back){draft=current;page=HOME;row=quitRow;}
                 else if(row==0&&select){
                     if(!inRace()||!lensHot)saveError=4;
@@ -2733,6 +2746,7 @@ static int hotd4_pause_loop(int w, int h)
                     if(commit_settings()){page=HOME;row=quitRow;}
                     else saveError=1;
                 }
+                if(page==LENS)row=row0;
             }else if(page==HOME&&select&&canRetry&&row==1){
                 quitRow=row;returnChoice=2;page=QUIT_GAME;row=0;
             }else if(page==HOME&&select&&row==canRetry+(split_id?1:10)){
@@ -2940,7 +2954,7 @@ static void frame_gl(void *arg)
     glProgramEnvParameter4fARB(GL_FRAGMENT_PROGRAM_ARB,30,current.fx[2]/3.f,current.fx[3]*.5f,(g_frame%1500)/1500.f,-(g_frame%2400)/2400.f);
     if(current.fx[9])coastSurface();
     else glProgramEnvParameter4fARB(GL_FRAGMENT_PROGRAM_ARB,29,0,0,0,coveragePhase());
-    draw_track_card();
+    draw_track_card();stereo_publish();
     if(!g_guest_viewport_coords)maybe_screenshot(g_frame);
     maybe_peek();
     g_frame++;
@@ -2994,6 +3008,12 @@ static void frame_gl(void *arg)
             flowReset();flowDouble=0;seatPrevious=0;
             coast.taa=0;
             int action = hotd4_pause_loop(win_w, win_h);
+            if(action==SEAT_SETUP){
+                if(fb)glBindFramebuffer(GL_FRAMEBUFFER,(GLuint)fb);
+                action=seatMode(win_w,win_h);
+                glBindFramebuffer(GL_FRAMEBUFFER,0);
+            }
+            stereo_vr_view_spent();
             if(hdr.state<0)hdrFree();
             if(action==RETRY_RACE){
                 if(pair)for(int k=0;k<2;k++)InterlockedExchange(&pair->retry[k],serial+2);
@@ -3018,6 +3038,7 @@ static void frame_gl(void *arg)
                 /* The modal loop presented its own frames. The guest supplies
                  * a fresh back buffer on its next swap. */
                 if (fb) glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)fb);
+                stereo_frame_begin();
                 return;
             }
         }

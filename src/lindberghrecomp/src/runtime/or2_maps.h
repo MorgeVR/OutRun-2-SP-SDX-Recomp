@@ -262,6 +262,7 @@ void or2_flush_depth(void){
 }
 void or2_indexed(GLenum mode,GLsizei count,GLenum type,const void *indices){
  int maps=current.advanced[1],taa=current.advanced[2];
+ if(stereo_enabled())maps=taa=0;
  extern GLuint or2_sand_texture;
  int sand=0;
  if(or2_sand_texture&&current.fx[9]&&glGetIntegeri_v&&inRace()){

@@ -11,6 +11,33 @@ void stereo_start(void);                /* turn it on (LINDBERGH_STEREO does so 
 void stereo_start_wide(int w, int h);    /* widescreen: one wider image of the game camera */
 int  stereo_wide(int *w, int *h, float *k); /* its size, and the 4:3 picture's share of its width */
 int  stereo_enabled(void);
+void stereo_hook_programs(void);         /* after the GL entry points are chosen */
+void stereo_or2_camera(const float view[16]);
+void stereo_or2_lens(float *x, float *y);
+int  stereo_vr_world(void);
+void stereo_vr_view_spent(void);
+int  stereo_vr_menu(void);              /* a headset is in use: Pit stop has its page */
+int  stereo_seat_ready(void);           /* and a race is in it, so the seat can be adjusted */
+int  stereo_seat_show(int recentre);
+/* Pit stop's rows (or2_display.h) */
+int  stereo_strength(void);              /* of the side by side picture, in percent; -1: not shown so */
+void stereo_strength_set(int percent);
+int  stereo_hands(void);                 /* hands and feet drawn */
+void stereo_hands_set(int n);
+void stereo_seat_begin(void);
+void stereo_seat_end(int keep);
+void stereo_seat_view(int d);
+void stereo_seat_keep(void);
+void stereo_seat_reset(void);
+void stereo_seat_get(int *view, float at[3]);
+void stereo_seat_move(const float d[3]);
+int stereo_vr_view(int down);    /* the view button, on its way to the game: what the game gets to see of it */
+void stereo_show_one(int w, int h);
+void stereo_window_ready(int w, int h);
+int  stereo_overlay(int i, int w, int h, unsigned *fbo, int vp[4], float m[16]);
+void stereo_publish(void);
+void stereo_or2_sprite(int in);
+void stereo_exit(void);
 void stereo_frame_begin(void);          /* before the game draws a frame */
 void stereo_frame_end(void);            /* at the swap: draws the second eye */
 /* glXMakeCurrent: draw into the eyes, as the window does */

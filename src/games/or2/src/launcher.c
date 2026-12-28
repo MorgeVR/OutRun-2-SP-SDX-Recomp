@@ -11,6 +11,7 @@ static int warn(const wchar_t *s){
  return 1;
 }
 #include "drivers.h"
+#include "display.h"
 #include "start_menu.h"
 /* 75 is the graphics restart handled by the single-player script.
    76 returns to this still-running launcher from either view. */
@@ -98,6 +99,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE prev,LPWSTR args,int show){
  if(!guard||GetLastError()==ERROR_ALREADY_EXISTS)return warn(L"OutRun 2 SP körs redan.");
  if(!loadGarage(0))return warn(L"Kunde inte öppna profilmappen.");
  SetEnvironmentVariableW(L"OR2_LAUNCHED",L"1");
+ displayLoad();
  wchar_t nvram[1024]={0},trigger[64]={0};
  GetEnvironmentVariableW(L"LINDBERGH_NVRAM",nvram,1024);
  GetEnvironmentVariableW(L"OR2_MENU_TEST",trigger,64);
@@ -111,6 +113,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE prev,LPWSTR args,int show){
    if(action<0)return warn(L"Kunde inte öppna startmenyn.");
    if(!action)return 0;
    if(!openSheet())return warn(L"Kunde inte öppna resultatlistan.");
+   displayUse(action==1?shown:SHOW_FLAT);      /* split screen has no 3D of its own */
    int result=runSession(action);
    UnmapViewOfFile(sheet);CloseHandle(sheetHandle);sheet=NULL;
    SetEnvironmentVariableW(L"OR2_SHEET",NULL);

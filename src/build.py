@@ -49,12 +49,47 @@ def compile_unit(pair):
            '-I',rt/'src/runtime','-I',rt/'pcrecomp/runtime/recomp32_cpu','-I',gen]
     if path.parent==gen:
         cmd += ['-fno-strict-aliasing','-fwrapv','-fno-stack-protector','-U_FORTIFY_SOURCE']
+    # Reuse an earlier object when the compiler, its options and everything the
+    # file includes are the same. Safe to delete Local/build-cache at any time.
+    kept = None
+    try:
+        text = subprocess.run(cmd+['-E','-P',path],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,check=True).stdout
+        flags = [str(x) for x in cmd[1:] if str(x).startswith('-') and str(x)!='-I']
+        key = hashlib.sha256('\n'.join([compiler]+flags).encode()+b'\0'+text).hexdigest()
+        kept = cache/(key+'.o')
+        if kept.is_file():
+            shutil.copyfile(kept,obj)
+            os.utime(kept)
+            print('Compiled '+path.name+' (kept)',flush=True)
+            return obj
+    except (OSError,subprocess.CalledProcessError):
+        kept = None
     subprocess.run(cmd+['-c',path,'-o',obj], check=True)
+    if kept:
+        try:
+            part = kept.with_suffix('.part%d'%i)
+            shutil.copyfile(obj,part)
+            os.replace(part,kept)
+        except OSError:
+            pass
     print('Compiled '+path.name,flush=True)
     return obj
 
+cache = src.parent/'Local'/'build-cache'
+compiler = subprocess.run([gcc,'--version'],stdout=subprocess.PIPE,check=True).stdout.decode('utf-8','replace')
+try:
+    cache.mkdir(parents=True,exist_ok=True)
+except OSError:
+    pass
+
 with ThreadPoolExecutor(max_workers=min(6,os.cpu_count() or 2)) as pool:
     objects = list(pool.map(compile_unit,enumerate(sources)))
+# Keep room for a few builds only.
+try:
+    for old in sorted(cache.glob('*.o'),key=lambda f:f.stat().st_mtime,reverse=True)[4*len(sources):]:
+        old.unlink()
+except OSError:
+    pass
 print('Linking game and launcher',flush=True)
 subprocess.run([gcc,*objects,'-o',out/'or2.exe','-Wl,--stack,268435456','-static-libgcc',
                '-lSDL2','-lz','-lole32','-lwindowscodecs','-lglew32','-lopenal',

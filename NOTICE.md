@@ -8,6 +8,7 @@ This is an unofficial desktop project. No affiliation with or endorsement by the
 * Integration work is based on [lindbergh-recomp-ports](https://github.com/lialan/lindbergh-recomp-ports), base revision 13d758a0a95d4e1aba81c60df9e89a8b9c789deb. The upstream [MIT notice](THIRD-PARTY.txt) is included.
 * Doug Lea's allocator carries its own permission notice in [malloc.c](src/lindberghrecomp/third_party/dlmalloc/malloc.c).
 * SMAA shader code and lookup tables are from [iryoku/smaa](https://github.com/iryoku/smaa) and are independent of the game. Keep the [SMAA notice](src/lindberghrecomp/src/runtime/smaa/LICENSE.txt) with the source.
+* The OpenXR headers are from the Khronos Group, used under the MIT license. Keep the [OpenXR notice](src/lindberghrecomp/src/runtime/openxr/LICENSE) with the source.
 * The portable guide draws its own interface. The setup executable is built from the two included C# files. It contains no executable resources from the game.
 
 ## External dependencies

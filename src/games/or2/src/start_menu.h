@@ -69,11 +69,11 @@ static wchar_t entry[LETTERS+1];
 static int fresh;
 static const wchar_t alphabet[]=L"ABCDEFGHIJKLMNOPQRSTUVWXYZÅÄÖ0123456789 ";
 static int rows(void){
- const int count[]={4,5,5,42,2};
+ const int count[]={5,5,5,42,2};
  return count[sub];
 }
-static int ry(int n){return sub==STANDINGS?484+n*74:204+n*(sub?76:88);}
-static int rh(void){return sub==START?72:62;}
+static int ry(int n){return sub==STANDINGS?484+n*74:204+n*(sub?76:79);}
+static int rh(void){return sub==START?66:62;}
 static int rw(int n){return sub==STANDINGS?623:sub==PROFILES?551:665-(ry(n)-204)*2/3;}
 static int hit(int x,int y){
  if(sub==EDIT_NAME){
@@ -208,7 +208,7 @@ static void draw(HDC d){
      fit(d,82,151,24,555,ICE,s);
    }
  }
- const wchar_t *mainNames[]={L"Single Player",L"Split Screen",L"Driver Profiles",L"Exit"};
+ const wchar_t *mainNames[]={L"Single Player",L"Split Screen",L"Driver Profiles",L"Display",L"Exit"};
  const wchar_t *vsNames[]={L"Layout",L"Player 2",L"Single Race",L"Versus Cup",L"Back"};
  const wchar_t *profileNames[]={L"Player 1",L"Player 2",L"Rename driver",L"Road Records",L"Back"};
  const wchar_t *endNames[]={cup.done?L"Rematch":cup.winner<0?L"Replay round":L"Next race",L"Start menu"};
@@ -221,13 +221,15 @@ static void draw(HDC d){
       int x=70-11*j;POINT z[]={{x,y},{x-7,y},{x-41,y+h},{x-34,y+h}};
       polyInk(d,z,4,j==0?PINK:j==1?RGB(255,153,43):ICE);
     }
-    label(d,96,y+10,sub?30:37,1,on?NAVY:WHITE,name);
+    label(d,96,y+(sub?10:7),sub?30:37,1,on?NAVY:WHITE,name);
     const wchar_t *value=NULL;
     if(sub==SPLIT)value=i==0?(vertical?L"Vertical":L"Horizontal"):i==1?(keyboard?L"Keyboard":L"Gamepad"):i==3?(bestFive?L"Best of 5":L"Best of 3"):NULL;
+    const wchar_t *shows[]={L"Flat",L"3D screen",L"VR headset"};
+    if(sub==START&&i==3)value=shows[shown];
     if(sub==PROFILES&&i<2)value=seat(i)->name;
     if(value){
       swprintf(s,128,L"<  %ls  >",value);
-      fit(d,sub==PROFILES?251:w-206,y+14,24,sub==PROFILES?260:184,on?NAVY:ICE,s);
+      fit(d,sub==PROFILES?251:w-206,y+(sub?14:17),24,sub==PROFILES?260:184,on?NAVY:ICE,s);
     }else if(on)label(d,w-71,y+8,32,1,NAVY,L">");
  }
  if(sub==SPLIT){
@@ -249,7 +251,7 @@ static void draw(HDC d){
       swprintf(s,128,L"%u km/h",oldPeak);label(d,675,435,28,1,ICE,s);
     }else label(d,675,281,24,1,WHITE,L"No records yet");
  }
- const wchar_t *hint=sub==START?(row==2?L"Choose drivers and view records":row==3?L"Return to desktop":row?L"Two players   /   One screen":L"Classic arcade modes"):
+ const wchar_t *hint=sub==START?(row==2?L"Choose drivers and view records":row==3?(shown==SHOW_HEADSET?L"For a connected OpenXR headset":shown==SHOW_SIDES?L"Side by side, for a 3D screen":L"← →   3D screen or VR headset"):row==4?L"Return to desktop":row?L"Two players   /   One screen":L"Classic arcade modes"):
    sub==SPLIT?(row==3?L"← →   Best of 3 or 5     /     A   Start cup":row==2?L"One race with a rematch option":L"Choose the layout and controls"):
    sub==EDIT_NAME?L"Type a name or choose letters.  _   Space":
    sub==PROFILES?(row==3?L"Shared records are kept separately":L"← →   Select driver     /     A   Rename"):L"";
@@ -305,9 +307,10 @@ static int choose(int key){
  if(sub==PROFILES&&row<2)focus=row;
  if(!dir&&key!='E')return -1;
  if(sub==START){
+   if(row==3){displayPick(dir?dir:1);return -1;}
    if(dir)return -1;
    if(row==0){again=0;newCup(0);return 1;}
-   if(row==3)return 0;
+   if(row==4)return 0;
    sub=row==1?SPLIT:PROFILES;row=focus=0;
  }else if(sub==PROFILES){
    if(row<2&&dir){
