@@ -39,7 +39,11 @@ static void sunset(HDC dc){
  pause_fill(dc,0,131,700,3,RGB(45,227,233));
 }
 static int canReturn,returnChoice,canRetry,quitRow;
+#include "or2_input_lab.h"
 static int or_count(void){
+ if(page==INPUT_TEST)return 1;
+ if(page==INPUT_CAL)return labWheel?5:6;
+ if(page==ARCADE)return 11;
  if(page==WHEEL_COMPARE)return 5;
  if(page==WHEEL_LAB)return 13;
  if(page==TIME_TRIAL)return 8;
@@ -47,8 +51,8 @@ static int or_count(void){
  if(page==KEYS&&!split_id)return OR_KEYS+2;
  const int rows[]={11,11,11,PAD_COUNT+4,2,2,16,4,4,9,9,7,16,7,5,8,0,6};return rows[page];
 }
-static int or_step(void){return page==WHEEL_COMPARE?45:page==WHEEL_LAB?27:page==TIME_TRIAL?32:split_id&&page==HOME?41:(page==ARCADE||page==MIXER)?43:page==DETAIL?49:page==KEYS?(split_id?36:31):page==PAD?29:page==COAST?26:page==VIDEO?35:page==PERFORMANCE?43:page==HOME?(or_count()==16?25:or_count()==15?27:or_count()==14?29:or_count()==13?31:or_count()==12?33:36):page>=ARCADE?55:page==FEEDBACK?25:72;}
-static int or_top(void){return page==WHEEL_COMPARE?312:page==WHEEL_LAB?197:page==FEEDBACK?158:page==TIME_TRIAL?296:page==PERFORMANCE?345:page==COAST?134:split_id&&page==HOME?182:page==RADIO?237:page==HOME?148:(page==QUIT_GAME||page==RELOAD)?208:page>=FEEDBACK?148:148;}
+static int or_step(void){return page==INPUT_TEST?37:page==INPUT_CAL?39:page==ARCADE?36:page==WHEEL_COMPARE?45:page==WHEEL_LAB?27:page==TIME_TRIAL?32:split_id&&page==HOME?41:page==MIXER?43:page==DETAIL?49:page==KEYS?(split_id?36:31):page==PAD?29:page==COAST?26:page==VIDEO?35:page==PERFORMANCE?43:page==HOME?(or_count()==16?25:or_count()==15?27:or_count()==14?29:or_count()==13?31:or_count()==12?33:36):page>=ARCADE?55:page==FEEDBACK?25:72;}
+static int or_top(void){return page==INPUT_TEST?506:page==INPUT_CAL?311: page==WHEEL_COMPARE?312:page==WHEEL_LAB?197:page==FEEDBACK?158:page==TIME_TRIAL?296:page==PERFORMANCE?345:page==COAST?134:split_id&&page==HOME?182:page==RADIO?237:page==HOME?148:(page==QUIT_GAME||page==RELOAD)?208:page>=FEEDBACK?148:148;}
 static int or_hit(int x,int y,int *dir){
  int w,h;SDL_GetWindowSize(g_win.win,&w,&h);
  float scale=fminf(w/960.f,h/650.f);if(scale<=0)return -1;
@@ -61,6 +65,8 @@ static const wchar_t *wtMethodName(int i){
  return i==WT_DIRECT?L"Direct Drive":i==WT_ENHANCED?L"Enhanced":L"Classic";
 }
 static const wchar_t *or_label(int i,wchar_t *v){
+ if(page==INPUT_TEST)return L"Back to Arcade settings";
+ if(page==INPUT_CAL)return labLabel(i,v);
  if(page==WHEEL_COMPARE){
   static const wchar_t *items[]={L"Test method",L"Test spring",L"Test vibration",L"Use in setup",L"Back to setup"};
   if(i==0)wcscpy(v,wtMethodName(comparison.method));
@@ -95,7 +101,7 @@ static const wchar_t *or_label(int i,wchar_t *v){
  {L"Driver change",L"Wheel feedback",L"Steering force",L"Vibration master",L"Gear shift",L"Drift",L"Collision",L"Road surface",L"Impulse triggers",L"Test vibration",L"Test triggers",L"Wheel tuning",L"Test spring",L"FFB method & setup",L"Restore defaults",L"Apply settings"},
  {L"Display profile",L"Intensity",L"Restore defaults",L"Apply settings"},
  {L"Select track",L"Jump to Custom Radio",L"Play & resume",L"Stop music & resume"},
- {L"Free play",L"Difficulty",L"Starting time",L"Cabinet region",L"Motion notice",L"15 continuous courses",L"Attract sound",L"Restore defaults",L"Apply settings"},
+ {L"Free play",L"Difficulty",L"Starting time",L"Cabinet region",L"Motion notice",L"15 continuous courses",L"Attract sound",L"Input test",L"Calibration settings",L"Restore defaults",L"Apply settings"},
  {L"Music",L"Player engine",L"Voices",L"Effects",L"Tyre skid",L"Stick sensitivity",L"Keyboard steering",L"Restore defaults",L"Apply settings"},
  {L"01    Best score",L"02    Runner-up",L"03    Third place",L"Runs started",L"Top speed",L"Distance driven",L"Back to pit stop"},
  {L"Graphics profile",L"Ambient occlusion  /  GTAO",L"Contact shadows",L"Enhanced car paint",L"Enhanced water",L"God rays",L"Anti-aliasing",L"Enhanced bloom",L"Color grading",L"Dynamic shadows",L"HD surface detail",L"Car shadow strength",L"Car shadow softness",L"Advanced graphics",L"Reset profile",L"Apply settings"}};
@@ -246,7 +252,7 @@ static const wchar_t *wtLastResult(int status){
 }
 static void or_draw(HDC dc,HFONT title,HFONT item,HFONT hint){
  if(page==TIME_TRIAL){taPanel(dc,title,item,hint);return;}
- const wchar_t *titles[]={L"Pit stop",L"Graphics",L"Keyboard",L"Controller",L"Exit to desktop?",L"Settings saved",L"Drivers & feedback",L"CRT shaders",L"Jukebox",L"Arcade settings",L"Audio mixer",L"Road records",L"Deluxe graphics",L"Advanced graphics",L"Performance",L"Scene detail",L"Controller rescue",L"Dynamic Camera",L"",L"Wheel setup",L"FFB test"};
+ const wchar_t *titles[]={L"Pit stop",L"Graphics",L"Keyboard",L"Controller",L"Exit to desktop?",L"Settings saved",L"Drivers & feedback",L"CRT shaders",L"Jukebox",L"Arcade settings",L"Audio mixer",L"Road records",L"Deluxe graphics",L"Advanced graphics",L"Performance",L"Scene detail",L"Controller rescue",L"Dynamic Camera",L"",L"Wheel setup",L"FFB test",L"Input test",L"Calibration"};
  if(returnChoice==2)titles[QUIT_GAME]=L"Restart Race?";
  else if(returnChoice)titles[QUIT_GAME]=L"Back to Start Menu?";
  if(split_id&&page==HOME)titles[HOME]=L"Versus pit stop";
@@ -340,7 +346,8 @@ static void or_draw(HDC dc,HFONT title,HFONT item,HFONT hint){
  }
  if(page==PAD)pause_text(dc,hint,34,98,L"Start pauses and resumes a race",ice);
  if(page==TUBE)pause_text(dc,hint,34,98,L"Applied on resume",ice);
- if(page==ARCADE)pause_text(dc,hint,34,98,row==0||row==3?L"Restart for free play or region":row==4?L"BEFORE YOU START    /    Motion notice":row==5?L"Available at your next mode selection":row==6?L"Applies to the next attract sequence":L"Race settings apply next run",ice);
+ if(page==INPUT_TEST||page==INPUT_CAL)labDraw(dc,item,hint);
+ if(page==ARCADE)pause_text(dc,hint,34,98,row==7?L"Live steering, pedals and switches":row==8?L"Preview and save input response":row==0||row==3?L"Restart for free play or region":row==4?L"BEFORE YOU START    /    Motion notice":row==5?L"Available at your next mode selection":row==6?L"Applies to the next attract sequence":L"Race settings apply next run",ice);
  if(page==MIXER)pause_text(dc,hint,34,98,row==4?L"Tyre slip / Relative to Effects":row==6?L"Time to full steering lock":L"Applied on resume",ice);
  if(page==RECORDS)pause_text(dc,hint,34,98,recordError?L"Cannot save local records":L"Local bests    /    All difficulties",recordError?gold:ice);
  if(split_id&&page==HOME){
@@ -406,6 +413,8 @@ static void or_draw(HDC dc,HFONT title,HFONT item,HFONT hint){
  const wchar_t *msg=L"Enter / A   Select                 Esc / B   Back";
  if(page==HOME)msg=!split_id&&pending()?L"Restart to apply pending settings.":L"Enter / A   Select                 Esc / B   Resume";
  if(page>=FEEDBACK||page==VIDEO)msg=L"Left / right   Adjust       Enter / A   Select       Esc / B   Cancel";
+ if(page==INPUT_TEST)msg=L"Try your controls     /     Esc or B   Back";
+ if(page==INPUT_CAL)msg=L"Left / right   Adjust       Enter / A   Select       Esc / B   Cancel";
  if(page==WHEEL_COMPARE)msg=L"Left / right   Method       Enter / A   Select       Esc / B   Back";
  if(page==RESCUE)msg=pair?L"Esc / B   Leave race":L"Enter   Use keyboard         Esc / B   Leave race";
  if(page==RECORDS)msg=L"Enter / A   Back                     Esc / B   Back";
@@ -413,6 +422,7 @@ static void or_draw(HDC dc,HFONT title,HFONT item,HFONT hint){
  if(page==KEYS||page==PAD)msg=L"Select to rebind. Existing inputs swap. Esc / B cancels changes.";
  if(orListen)msg=page==KEYS?L"Press a key. Esc cancels. Function keys are reserved.":L"Press a button or pedal trigger. Esc cancels. B is reserved for Back.";
  if(saveError)msg=saveError==4?L"Photo Mode is available during a race.":saveError==3?L"Music playback is available during a race.":saveError==1?L"Could not save OutRun.ini. Check write access.":L"Input unavailable. Choose another input or cancel.";
+ if(saveError&&page==INPUT_CAL&&labWheel)msg=L"Could not save this wheel profile. Check the device and profile.";
  pause_text(dc,hint,34,H-42,msg,saveError?RGB(255,128,95):ice);
 }
 
