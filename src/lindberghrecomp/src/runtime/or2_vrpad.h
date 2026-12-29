@@ -88,6 +88,25 @@ static unsigned vrpad_bits(int *coin){
  *coin=(vrPad.buttons&4)!=0;
  return b;
 }
+/* Input test and Calibration: what they hold now, with the settings on trial,
+   into the meters and the switches in that page's order. */
+static unsigned vrpad_show(const ORSettings *trial,int *meters){
+ const int dead=current.dead,feel=current.sensitivity;unsigned held=0;int coin;
+ current.dead=trial->dead;current.sensitivity=trial->sensitivity;vrpad_poll();
+ current.dead=dead;current.sensitivity=feel;
+ if(!vrDrives())return 0;
+ if(!meters[0])meters[0]=(int)(32767*vrSteer);
+ meters[1]=max(meters[1],(int)(32767*vrPad.gas));meters[2]=max(meters[2],(int)(32767*vrPad.brake));
+ unsigned b=vrpad_bits(&coin);const float *s=vrPad.stick[1];
+ if(coin)held|=1;
+ if(b&CAB_P1_START)held|=2;
+ if(b&CAB_P1_TRIGGER)held|=4;
+ if(vrOwn&&(vrPad.buttons&(8|16)))held|=8;
+ if(b&CAB_P1_UP)held|=16;
+ if(b&CAB_P1_DOWN)held|=32;
+ if(fabsf(s[0])>.7f&&fabsf(s[1])<.6f)held|=s[0]<0?64:128;
+ return held;
+}
 /* From the headset's thread: what a pad would have sent the menus. */
 void host_vr_pressed(unsigned buttons,int way){
  static const int button[]={SDL_CONTROLLER_BUTTON_A,SDL_CONTROLLER_BUTTON_B,SDL_CONTROLLER_BUTTON_X,SDL_CONTROLLER_BUTTON_Y,SDL_CONTROLLER_BUTTON_START};

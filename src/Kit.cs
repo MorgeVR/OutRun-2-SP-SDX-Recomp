@@ -16,7 +16,7 @@ using System.Drawing.Drawing2D;
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
 static class Kit {
- internal const string Version="0.8.0-rc5-fix2";
+ internal const string Version="0.8.0-rc5-fix3";
  internal static readonly string Root=AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
  internal static readonly string Data=Path.Combine(Root,"Local"), Bin=Path.Combine(Data,"win64"),
     Game=Path.Combine(Data,@"test\disk0\Jennifer"), Ini=Path.Combine(Data,"OutRun.ini"),
@@ -261,7 +261,8 @@ static class Kit {
       "a{color:#7feafa}h1{color:#ffd05c}li{margin:1em 0;overflow-wrap:anywhere}code{font-size:14px}</style>"+
       "<h1>SDX &middot; Offline setup</h1><p>Download each missing file from its official link. Keep the filenames and save the archives "+
       "without unpacking them in <b>Offline</b> beside <b>Start.exe</b>. Use a different PC if certificate checks fail. "+
-      "Run <b>Prepare-Offline.cmd</b> again to verify all files, then start the installer.</p><ol>");
+      "Run <b>Prepare-Offline.cmd /local</b> again to verify without downloading. "+
+      "If the list is empty, the tools are ready. Run <b>Start.exe</b>.</p><ol>");
     foreach(var item in RequiredPackages()){
        string name=item[0],source=Child(Offline,name);
        Plain(source);
@@ -282,12 +283,29 @@ static class Kit {
     string file=Fetch(work,null,name,sha,url);
     File.Move(file,dest);
  }
- internal static void PrepareOffline(){
+ internal static void PrepareOffline(bool localOnly=false){
     Plain(Offline);Directory.CreateDirectory(Offline);
     string work=Path.Combine(Data,"fetch-"+Guid.NewGuid().ToString("N"));
     Directory.CreateDirectory(work);
     try{
-       foreach(var item in RequiredPackages())CachePackage(work,item[0],item[1],item[2]);
+       // Scan the entire local cache first. A TLS failure on one package
+       // should not leave other, already available packages on the list.
+       var missing=new List<string[]>();
+       foreach(var item in RequiredPackages()){
+          string dest=Child(Offline,item[0]);Plain(dest);
+          if(File.Exists(dest)){
+             Require(Hash(dest)==item[1],"Wrong checksum. Move "+item[0]+" out of Offline and retry.");
+             continue;
+          }
+          string candidate=Child(work,item[0]);
+          if(!TryCached(candidate,item[0],item[1])){missing.Add(item);continue;}
+          Require(Hash(candidate)==item[1],"Cached package changed. Retry with a verified copy.");
+          File.Move(candidate,dest);
+       }
+       if(localOnly&&missing.Count>0)
+          throw new IOException("Missing "+missing.Count+@" archives. Open Local\Download-tools.html. No network request was made.");
+       foreach(var item in missing)CachePackage(work,item[0],item[1],item[2]);
+       if(File.Exists(Child(Data,"Download-tools.html")))ManualLinks();
        Report("Offline package set verified.");
     }catch(Exception){
        try{ManualLinks();Report(@"Open Local\Download-tools.html for the remaining downloads.");}
@@ -457,6 +475,7 @@ static class Start {
      switch(args[0]){
       case "--list-tools": Kit.ManualLinks();Console.WriteLine(@"Open Local\Download-tools.html");break;
       case "--download-tools": Kit.PrepareOffline();break;
+      case "--local-tools": Kit.PrepareOffline(true);break;
       case "--install": Kit.Install(args[1],args.Length>2?args[2]:null,0,2,2,60);break;
       case "--upgrade": Kit.Install(null,args.Length>1?args[1]:null,Kit.Number(Kit.Monitor,0),-1,-1,-1);break;
       case "--graphics": Kit.Graphics();Console.WriteLine("Graphics check passed.");break;

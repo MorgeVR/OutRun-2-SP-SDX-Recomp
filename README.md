@@ -2,6 +2,12 @@
 
 An unofficial Windows x64 port for the SDX 1.003 revision. This kit ships no game executable, generated game code, graphics, audio, saves or other original game files. You supply an extracted copy of the supported game. The installer reads that copy, validates 2,063 files and creates a separate local installation.
 
+## RC5 Fix 3
+
+* **Input test** in Single Player. Press **T** or go to **Pit stop → Arcade settings → Input test**. Turn the wheel, press the pedals and try the mapped buttons. The bars and switch lights show the active driver's inputs without adding credits or shifting the car. **Esc** or **B** returns.
+* **Calibration settings** in the same menu shows a live preview. Adjust wheel range and steering/pedal dead zones for the selected wheel profile, or tune gamepad stick, dead zone, steering sensitivity and keyboard ramp. Choose **Save** on this page to keep the changes. **Esc** or **B** discards them. Capture the full axis endpoints and choose separate USB pedals with **W** in the launcher.
+* **Local-only tool preparation**. If Windows cannot reach a certificate revocation server, run `Prepare-Offline.cmd /local` from a terminal in the kit directory. This checks Offline and local MSYS2 package caches without starting a download. You can supply an extra package folder after /local. Save any missing archives listed in **Local/Download-tools.html** into **Offline** and repeat. Normal preparation now checks the entire cache before attempting any downloads.
+
 ## RC5 Fix 2
 
 **Single Player operator controls.** Press **T** for Arcade settings, **S** to move down, and **T** to select. Arrows, Enter and the controller still work. Save with **Apply settings**. In the pause menu, **Keyboard** lets you rebind Test and Service. Existing driving bindings have priority on upgrade. Outside the menu Service sends the arcade service input. On a PC the Test key opens this panel because the cabinet's separate SegaBoot program is unavailable.
@@ -27,7 +33,7 @@ This kit opens at the live input preview for a fresh Thrustmaster T300RS setup m
 
 ## Wheel Test 09 · Compare wheel feedback from the pause menu
 
-Install **SDX-Portable-win64-0.8.0-rc5-fix2.zip** in a fresh folder and keep 08 for comparison. Start with **Start.exe**, supply your own game files, then press **W** in the launcher. Centre the wheel, calibrate the axes and check the pedal meters with forces off. Press **F** to cycle Off, 5%, 10% and 20%. Save with **Enter**. Keep the driver at a low setting and begin at **5%** in the game. **F8** cuts game output for the session. Stop immediately if the wheel pulls away from centre.
+Install **SDX-Portable-win64-0.8.0-rc5-fix3.zip** in a fresh folder and keep 08 for comparison. Start with **Start.exe**, supply your own game files, then press **W** in the launcher. Centre the wheel, calibrate the axes and check the pedal meters with forces off. Press **F** to cycle Off, 5%, 10% and 20%. Save with **Enter**. Keep the driver at a low setting and begin at **5%** in the game. **F8** cuts game output for the session. Stop immediately if the wheel pulls away from centre.
 
 Open **Pause → Drivers & feedback → FFB method & setup**. Select a method and **Apply settings**. Back cancels edits on this page. With no saved method, recognised Logitech and Thrustmaster profiles start on **Enhanced**. Other profiles start on Classic. A saved method, including Classic, takes priority across the installation. Choosing a method leaves the launcher force limit unchanged.
 
@@ -216,6 +222,7 @@ The alternate path has been exercised on Mesa llvmpipe and on NVIDIA hardware. P
 * Pause a race and choose **VR seat & camera**, then **Adjust VR seat**. The race stands still while you move the seat and look around. Each car keeps its own positions in Local/vr-seat.txt.
 * In the car, the driver and passenger get modelled hands, lower legs and shoes, which the game leaves out. **Hands & feet** on the same page turns them off. On a 3D screen, **3D, camera & Photo Mode** has the **3D strength**.
 * The headset's controllers can drive too: triggers for gas and brake, left stick to steer, right stick up and down (or the grips) for gears and left and right for the music track, A for the view, B for Start, X for a coin and Y for Pit stop. With **VR wheel steering** on, hold both like a steering wheel; **Turn for full lock** sets how far to turn, and pressing the left stick switches it while driving. They shake with drifts, bumps and crashes unless **VR controller rumble** is off. Pads, wheels and the keyboard work as before.
+* **Input test** and **Calibration settings** under Arcade settings show the headset's controllers too, including VR wheel steering.
 * Press **Home** to recentre.
 * Some enhanced effects are off in both modes: ambient occlusion, reflections, shadow maps, edge motion blur, sharper traffic shadows, TAA and NVIDIA DLAA. V-Sync is not used with a headset.
 * Click both sticks, or press **Insert**, to save a picture of each eye and list its effects in Local/runtime.log. Include these when something looks doubled or out of place.

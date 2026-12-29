@@ -8,6 +8,32 @@ source = r"""
 #include "games/or2/src/launcher.c"
 #include <assert.h>
 
+/* The same virtual wheel must survive preview, cancel and apply in game.
+   Keep the input test isolated from the real game and from haptic output. */
+typedef struct {int dead,stick,sensitivity,ramp;} ORSettings;
+enum {INPUT_CAL,INPUT_TEST,ARCADE};
+static int page,row,saveError;
+static ORSettings current,draft;
+static SDL_GameController *labDevice;
+static SDL_GameController *labPad(void){return labDevice;}
+static int commit_settings(void){current=draft;return 1;}
+/* INPUT_LAB_CONTROLS */
+static void calibrationTest(SDL_GameController *pad){
+ labDevice=pad;labEnter(1);assert(labWheel&&labSlot==0);
+ int old=wt.range,delta=old==100?-1:1;
+ labControl(0,0,delta);assert(labProfile.range!=old&&wt.range==old);
+ labControl(1,0,0);assert(page==ARCADE&&row==8&&wt.range==old);
+ labEnter(1);labControl(0,0,delta);
+ row=4;labControl(0,1,0);
+ WTProfile saved;
+ assert(page==ARCADE&&!saveError&&wtLoad(wtGuid,&saved)&&saved.range==old+delta*5);
+ assert(wt.range==saved.range&&saved.gain==5&&saved.keys[0]==21);
+ assert(!strcmp(saved.pedals,wt.pedals)&&!strcmp(saved.shifter,wt.shifter));
+ labEnter(1);labControl(0,0,-delta);row=4;labControl(0,1,0);
+ assert(!saveError&&wt.range==old);
+ labDevice=NULL;
+ puts("PASS operator calibration preview / cancel / save / preserved wheel bindings");
+}
 static int attachVID(int vid,int pid,const char *name,int wheel){
  SDL_VirtualJoystickDesc v={0};
  v.version=SDL_VIRTUAL_JOYSTICK_DESC_VERSION;
@@ -118,6 +144,7 @@ static void simulateRS50(int pid,const char *name){
  assert(d.stage==5&&d.p.gain==5&&!strcmp(usb,d.p.pedals)&&!strcmp(lever,d.p.shifter));
  assert(!wtIndex(pi)&&!wtIndex(si)&&wtIndex(wi));
  SDL_GameController *pad=SDL_GameControllerOpen(wi);assert(pad&&wtPad(pad));
+ calibrationTest(pad);
  assert(d.p.keys[0]==21);
  assert(!SDL_JoystickSetVirtualButton(w,21,1));SDL_GameControllerUpdate();
  assert(SDL_GameControllerGetButton(pad,SDL_CONTROLLER_BUTTON_START));
@@ -258,6 +285,10 @@ int main(void){
 
 if __name__ == '__main__':
     src = Path(__file__).resolve().parent
+    lab = (src / 'lindberghrecomp/src/runtime/or2_input_lab.h').read_text(encoding='utf-8')
+    controls = lab[lab.index('static ORSettings labSetup'):lab.index('static SDL_GameController *labPad(')]
+    controls += lab[lab.index('static void labEnter('):lab.index('static void labDraw(')]
+    source = source.replace('/* INPUT_LAB_CONTROLS */', controls)
     compiler = os.environ.get('SDX_GCC') or shutil.which('gcc.exe')
     if not compiler:
         raise SystemExit('Set SDX_GCC to the MinGW-w64 compiler path.')

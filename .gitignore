@@ -120,6 +120,7 @@
 !/src/lindberghrecomp/src/runtime/or2_motion.h
 !/src/lindberghrecomp/src/runtime/or2_now_playing.h
 !/src/lindberghrecomp/src/runtime/or2_pad_probe.h
+!/src/lindberghrecomp/src/runtime/or2_input_lab.h
 !/src/lindberghrecomp/src/runtime/or2_panel.h
 !/src/lindberghrecomp/src/runtime/or2_radio.h
 !/src/lindberghrecomp/src/runtime/or2_receivers.h

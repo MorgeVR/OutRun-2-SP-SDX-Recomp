@@ -460,6 +460,24 @@ static void notice_pad(int i){
    else if(active)noticeConsumed[i]|=mask;
  }
 }
+/* Shared with the operator monitor. A paused preview must not advance
+   the race's key ramp or alter any latched cabinet switches. */
+static int mappedSteering(SDL_GameController *pad,const ORSettings *o,const WTProfile *profile){
+ int wheel=wtPad(pad);
+ int x=wheel?wtSteer(profile,SDL_JoystickGetAxis(SDL_GameControllerGetJoystick(pad),profile->steer)):
+     pad?SDL_GameControllerGetAxis(pad,o->stick?SDL_CONTROLLER_AXIS_RIGHTX:SDL_CONTROLLER_AXIS_LEFTX):0;
+ int dz=wheel?0:o->dead*32767/100,sign=x<0?-1:1;
+ if(abs(x)<=dz)return 0;
+ int magnitude=(int)((abs(x)-dz)*32767.0/(32767-dz));
+ if(o->sensitivity==100)return sign*SDL_min(magnitude,32768);
+ return sign*(int)(32767.f*powf(fminf(1.f,magnitude/32767.f),100.f/o->sensitivity));
+}
+static int keyboardSteering(int x,int ramp){
+ int target=31000*((!!race_key(1))-(!!race_key(0)));
+ int step=ramp?(31000+ramp-1)/ramp:62000;
+ if(!target)step*=2;
+ return x+SDL_clamp(target-x,-step,step);
+}
 #include "or2_vrpad.h"
 unsigned or2_axis(unsigned ch){
  if(ch>=8)return 0;
@@ -471,24 +489,14 @@ unsigned or2_axis(unsigned ch){
  int dual=!split_id&&g_pad[0]&&g_pad[1]&&!current.shared;
  if(!dual && seat!=active)return ch?0:32768;
  SDL_GameController *pad=split_keyboard&&split_id==2?NULL:g_pad[pad_slot(seat)];
- int x=pad?SDL_GameControllerGetAxis(pad,current.stick?SDL_CONTROLLER_AXIS_RIGHTX:SDL_CONTROLLER_AXIS_LEFTX):0;
- int wheel=wtPad(pad);if(wheel)x=wtSteering(pad);
- int dz=wheel?0:current.dead*32767/100;int sign=x<0?-1:1;x=abs(x)<=dz?0:sign*(int)((abs(x)-dz)*32767.0/(32767-dz));if(x< -32768)x=-32768;
  if(ch==0){
-   if(x&&current.sensitivity!=100){
-     float a=fminf(1.f,fabsf((float)x)/32767.f);
-     x=sign*(int)(32767.f*powf(a,100.f/current.sensitivity));
-   }
+   int x=mappedSteering(pad,&current,&wt);
    static unsigned last=~0u;static int keyX,lastSeat=-1;
    if(seat==active){
      if(last!=g_frame||seat!=lastSeat){
        if(seat!=lastSeat)keyX=0;
        last=g_frame;lastSeat=seat;
-       int target=31000*((!!race_key(1))-(!!race_key(0)));
-       int step=current.ramp?(31000+current.ramp-1)/current.ramp:62000;
-       if(!target)step*=2;
-       int diff=target-keyX;
-       keyX+=diff>step?step:diff< -step?-step:diff;
+       keyX=keyboardSteering(keyX,current.ramp);
      }
      if(keyX)x=keyX;
      if(!x&&!split_id&&vrDrives())x=(int)(32000*vrSteer);
@@ -1403,7 +1411,7 @@ int host_window_open(const char *title)
         return 0;
     }
 
-    fprintf(stderr,"[wheel] SDX RC5 Fix 2 / 0.8.0-rc5-fix2 / Wheel Test 09 / comparison / requested source %d tuning %d\n",current.wheel,current.ffbTune);
+    fprintf(stderr,"[wheel] SDX RC5 Fix 3 / 0.8.0-rc5-fix3 / Wheel Test 09 / comparison / requested source %d tuning %d\n",current.wheel,current.ffbTune);
     wtFromLauncher();
     if(wtActive&&!wtMethodSaved){
       for(int ix=0;ix<SDL_NumJoysticks();ix++)if(wtIndex(ix)&&wtCanForce(ix)){
@@ -2781,7 +2789,8 @@ static int hotd4_pause_loop(int w, int h)
                 pause_panel(&menu);pause_draw(&menu);
             }
             shownLost=lostPads();
-            if((page==WHEEL_LAB||page==WHEEL_COMPARE)&&wtActive&&SDL_GetTicks()-wheelDraw>=100){
+            if(((page==INPUT_TEST||page==INPUT_CAL)&&SDL_GetTicks()-wheelDraw>=50)||
+               ((page==WHEEL_LAB||page==WHEEL_COMPARE)&&wtActive&&SDL_GetTicks()-wheelDraw>=100)){
                 wheelDraw=SDL_GetTicks();pause_panel(&menu);pause_draw(&menu);
             }
             if(test && *test){
@@ -2802,7 +2811,7 @@ static int hotd4_pause_loop(int w, int h)
                   default:e.key.keysym.sym=k;e.key.keysym.scancode=SDL_GetScancodeFromKey(k);
                 }
                 fprintf(stderr,"[ui] %c page=%d row=%d listen=%d sc=%d\n",k,page,row,orListen,e.key.keysym.scancode);
-            }else if(!SDL_WaitEventTimeout(&e,80)){if(pair)split_wait_peer();continue;}
+            }else if(!SDL_WaitEventTimeout(&e,(page==INPUT_TEST||page==INPUT_CAL)?35:80)){if(pair)split_wait_peer();continue;}
             int select=0,back=0,move=0,delta=0,redraw=0;
             if(e.type==SDL_QUIT || (e.type==SDL_WINDOWEVENT && e.window.event==SDL_WINDOWEVENT_CLOSE)){action=MAIN_MENU;break;}
             if(wtActive&&e.type==SDL_KEYDOWN&&e.key.keysym.sym==SDLK_F8){
@@ -2858,7 +2867,7 @@ static int hotd4_pause_loop(int w, int h)
                 SDL_Keycode k=e.key.keysym.sym;
                 back=k==SDLK_ESCAPE;select=k==SDLK_RETURN||k==SDLK_KP_ENTER||k==SDLK_SPACE;
                 move=(k==SDLK_DOWN)-(k==SDLK_UP);delta=(k==SDLK_RIGHT)-(k==SDLK_LEFT);
-                if(page==ARCADE&&!split_id&&!move&&!delta&&!back&&!select){
+                if((page==ARCADE||page==INPUT_CAL)&&!split_id&&!move&&!delta&&!back&&!select){
                     SDL_Scancode sc=e.key.keysym.scancode?e.key.keysym.scancode:SDL_GetScancodeFromKey(k);
                     if(sc==current.keys[OR_SERVICE])move=1;
                     if(sc==current.keys[OR_TEST])select=1;
@@ -2869,8 +2878,9 @@ static int hotd4_pause_loop(int w, int h)
                 select=k==SDL_CONTROLLER_BUTTON_A;move=(k==SDL_CONTROLLER_BUTTON_DPAD_DOWN)-(k==SDL_CONTROLLER_BUTTON_DPAD_UP);
                 delta=(k==SDL_CONTROLLER_BUTTON_DPAD_RIGHT)-(k==SDL_CONTROLLER_BUTTON_DPAD_LEFT);
             }else if(e.type==SDL_CONTROLLERAXISMOTION && (e.caxis.axis==SDL_CONTROLLER_AXIS_LEFTY||e.caxis.axis==SDL_CONTROLLER_AXIS_LEFTX)){
+                if(page==INPUT_CAL||page==INPUT_TEST)continue;
                 /* A spring test moves the steering axis. It must not change a menu option. */
-                if(wtActive&&(page==FEEDBACK||page==WHEEL_LAB||page==WHEEL_COMPARE)){
+                if(wtActive&&(page==ARCADE||page==FEEDBACK||page==WHEEL_LAB||page==WHEEL_COMPARE)){
                     SDL_GameController *source=SDL_GameControllerFromInstanceID(e.caxis.which);
                     if(wtPad(source))continue;
                 }
@@ -2883,9 +2893,19 @@ static int hotd4_pause_loop(int w, int h)
                 int hit=or_hit(click?e.button.x:e.motion.x,click?e.button.y:e.motion.y,&dir);
                 if(hit>=0){redraw=row!=hit;row=hit;if(click){select=1;delta=dir;}}
             }else if(e.type==SDL_WINDOWEVENT)redraw=1;
+            /* Let all mapped driving keys and buttons light up without
+               treating a gas trigger, Start or a gear switch as navigation. */
+            if(page==INPUT_TEST){
+                select=e.type==SDL_MOUSEBUTTONDOWN&&select;
+                move=delta=0;
+            }
             if(move||back||select||delta){testResult=0;saveError=0;redraw=1;}
             if(move)row=(row+move+or_count())%or_count();
-            if(page==TIME_TRIAL){
+            if(page==INPUT_TEST||page==INPUT_CAL){
+                labControl(back,select,delta);
+            }else if(page==ARCADE&&select&&(row==7||row==8)){
+                stop_motors();labEnter(row==8);
+            }else if(page==TIME_TRIAL){
                 taControl(move,back,select,delta);
             }else if(!split_id&&page==HOME&&select&&row==or_count()-3-canReturn){
                 quitRow=row;page=TIME_TRIAL;draft=current;row=taStage=taDelete=0;taScan();
