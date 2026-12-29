@@ -148,6 +148,47 @@ static void fx_learn(FxTex *t, const float *box)
 
 static float fx_ground(const float *box);
 
+/* A marker over another car (Rival): a sprite that wanders both ways with the
+ * road while everything about its shape stays as it is. Several may be up at
+ * once, cut from the picture the rev counter is on, so each is followed by
+ * itself; text that slides in goes one way only, a needle changes shape. */
+typedef struct { GLuint tex; float x, y, shape, size, x0, x1, y0, y1, moving; signed char way; int turns, age; unsigned frame; int tag; } FxTrack;
+static FxTrack g_fx_track[48];
+static struct { GLuint tex; float shape, size; } g_fx_mark[8]; static int g_nfx_mark;
+static int fx_follows(const FxTex *tx, const float *box)
+{
+    const float w = box[2] - box[0], h = box[3] - box[1], x = (box[0] + box[2]) / 2, y = (box[1] + box[3]) / 2;
+    if (w < 0.01f || h < 0.01f || w > 0.4f || h > 0.4f) return 0;
+    if (g_replaying) {                  /* the other eye's: as it was for the first */
+        for (int i = 0; i < 48; i++) if (g_fx_track[i].tex == tx->tex && g_fx_track[i].frame == g_frame && fabsf(g_fx_track[i].x - x) + fabsf(g_fx_track[i].y - y) < 1e-4f) return g_fx_track[i].tag;
+        return 0;
+    }
+    const float shape = w / h, size = w;
+    int best = -1, old = 0; float near_ = 0.16f;
+    for (int i = 0; i < 48; i++) {
+        FxTrack *k = &g_fx_track[i];
+        if (g_frame - k->frame > g_frame - g_fx_track[old].frame) old = i;
+        if (k->tex != tx->tex || g_frame - k->frame != 1 || fabsf(k->shape - shape) > 0.04f * shape || fabsf(k->size - size) > 0.12f * size) continue;
+        const float d = fabsf(k->x - x) + fabsf(k->y - y);
+        if (d < near_) { near_ = d; best = i; }
+    }
+    int known = 0;
+    for (int i = 0; i < g_nfx_mark; i++) if (g_fx_mark[i].tex == tx->tex && fabsf(g_fx_mark[i].shape - shape) < 0.04f * shape && fabsf(g_fx_mark[i].size - size) < 0.35f * size) known = 1;
+    if (best < 0) { g_fx_track[old] = (FxTrack){ tx->tex, x, y, shape, size, x, x, y, y, 0, 0, 0, 0, g_frame, known }; return known; }
+    FxTrack *k = &g_fx_track[best]; const float dx = x - k->x, dy = y - k->y;
+    k->moving += 0.05f * ((float)(fabsf(dx) + fabsf(dy) > 0.0004f) - k->moving);
+    const int way = dx > 0.0006f ? 1 : dx < -0.0006f ? -1 : 0;
+    if (way && way != k->way) { if (k->way) k->turns++; k->way = (signed char)way; }
+    k->x = x; k->y = y; k->size = size; k->frame = g_frame; k->age++;
+    if (x < k->x0) k->x0 = x; if (x > k->x1) k->x1 = x; if (y < k->y0) k->y0 = y; if (y > k->y1) k->y1 = y;
+    if (!known && k->age >= 60 && k->moving > 0.6f && k->turns >= 3 && k->x1 - k->x0 > 0.02f && k->y1 - k->y0 > 0.01f && k->x1 - k->x0 + k->y1 - k->y0 > 0.06f) {
+        const int at = g_nfx_mark < 8 ? g_nfx_mark++ : (int)(g_frame % 8);
+        g_fx_mark[at].tex = tx->tex; g_fx_mark[at].shape = shape; g_fx_mark[at].size = size; known = 1;
+        fprintf(stderr, "[fx] frame %u: a marker that follows a car, picture %u, %.3f x %.3f, at %.2f %.2f\n", g_frame, tx->tex, w, h, x, y);
+    }
+    return k->tag = known && !(k->age > 60 && k->moving < 0.05f);
+}
+
 static int fx_kind(const float *box, GLint src, GLint dst)
 {
     static const char *const names[] = { "plain", "world", "display", "far", "near", "hidden" };
@@ -155,7 +196,9 @@ static int fx_kind(const float *box, GLint src, GLint dst)
     if (!g_replaying) fx_learn(t, box);
     const int still = g_or2_sprite && fx_still(t, box);
     int kind = EYE_HUD;
+    g_fx_tag = g_or2_sprite && t->force < 0 && g_vr_world && fx_follows(t, box);
     if (t->force >= 0) kind = t->force;
+    else if (g_fx_tag) kind = EYE_SKY;
     else if (!g_or2_sprite || (t->scene && !still)) kind = dst == GL_ONE && fx_ground(box) < 150 ? EYE_NEAR : EYE_SKY;
     if (!g_replaying && (t->told != kind + 1 || g_mark == g_frame)) {
         static unsigned lines;

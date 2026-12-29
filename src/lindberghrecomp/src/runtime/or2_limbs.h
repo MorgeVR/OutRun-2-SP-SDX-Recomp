@@ -53,6 +53,10 @@ static float l_far(const float *a, const float *b) { float d[3] = { a[0] - b[0],
 static void  l_point(float *o, const float *A, const float *p) { float r[3]; for (int i = 0; i < 3; i++) r[i] = A[i] * p[0] + A[4 + i] * p[1] + A[8 + i] * p[2] + A[12 + i]; memcpy(o, r, 12); }
 static void  l_turn(float *o, const float *A, const float *p) { float r[3]; for (int i = 0; i < 3; i++) r[i] = A[i] * p[0] + A[4 + i] * p[1] + A[8 + i] * p[2]; memcpy(o, r, 12); }
 
+/* Between her legs: x = split at the knees, slanting back to the hips when she sits turned. */
+static float g_limb_lean, g_limb_lean_z;
+#define LIMB_SIDE(q) ((q)[0] - g_limb_lean * ((q)[2] - g_limb_lean_z))
+
 /* ---- the piece's own points ---- */
 typedef struct { GLint on, size, type, norm, stride, buf; const char *at; } LimbArr;
 static int limb_bytes(GLenum t) { return t == GL_FLOAT || t == GL_INT || t == GL_UNSIGNED_INT ? 4 : t == GL_BYTE || t == GL_UNSIGNED_BYTE ? 1 : t == GL_DOUBLE ? 8 : 2; }
@@ -243,7 +247,7 @@ static int limb_section(const Limb *l, const float *at, const float *axis, int h
         const float *p[3]; float d[3], x = 0; int m = 0;
         for (int j = 0; j < 3; j++) {
             p[j] = l->v[l->t[i][j]];
-            float q[3]; l_point(q, l->A, p[j]); x += q[0] / 3;
+            float q[3]; l_point(q, l->A, p[j]); x += LIMB_SIDE(q) / 3;
             d[j] = (p[j][0] - at[0]) * axis[0] + (p[j][1] - at[1]) * axis[1] + (p[j][2] - at[2]) * axis[2];
         }
         if (half && (x - split) * half < 0) continue;
@@ -386,18 +390,23 @@ static void limb_wheel_shape(Limb *l)
 /* A thigh's end by its points alone, for one no clean cut goes through. */
 static int limb_knee(const Limb *l, int s, float split, float front, const float *inv, struct LimbCut *cut, float (*uv)[2])
 {
-    float lo[2][3], hi[2][3], c[2][3], a[3], q[3]; int n[2] = { 0 };
+    float lo[2][3], hi[2][3], c[2][3], a[3], q[3], way[3] = { -g_limb_lean, 0, -1 }, across[3], end = -1e9f; int n[2] = { 0 };
+    static const float up[3] = { 0, 1, 0 };
+    (void)front; l_unit(way); l_cross(across, way, up);         /* measured along the thigh, across it and up */
     for (int b = 0; b < 3; b++) { lo[0][b] = lo[1][b] = 1e9f; hi[0][b] = hi[1][b] = -1e9f; }
+    for (int i = 0; i < l->nv; i++) { l_point(q, l->A, l->v[i]); if ((LIMB_SIDE(q) > split) == s && l_dot(q, way) > end) end = l_dot(q, way); }
     for (int i = 0; i < l->nv; i++) {
-        l_point(q, l->A, l->v[i]); if ((q[0] > split) != s) continue;
-        const float d = q[2] - front; const int k = d < 0.055f ? 0 : d > 0.08f && d < 0.24f ? 1 : -1; if (k < 0) continue;
-        n[k]++; for (int b = 0; b < 3; b++) { if (q[b] < lo[k][b]) lo[k][b] = q[b]; if (q[b] > hi[k][b]) hi[k][b] = q[b]; }
+        l_point(q, l->A, l->v[i]); if ((LIMB_SIDE(q) > split) != s) continue;
+        const float d = end - l_dot(q, way), m[3] = { l_dot(q, across), q[1], l_dot(q, way) }; const int k = d < 0.055f ? 0 : d > 0.08f && d < 0.24f ? 1 : -1; if (k < 0) continue;
+        n[k]++; for (int b = 0; b < 3; b++) { if (m[b] < lo[k][b]) lo[k][b] = m[b]; if (m[b] > hi[k][b]) hi[k][b] = m[b]; }
     }
     if (n[0] < 3) return 0;
-    for (int k = 0; k < 2; k++) for (int b = 0; b < 3; b++) c[k][b] = (lo[k][b] + hi[k][b]) / 2;
-    a[0] = 0; a[1] = 0; a[2] = -1; if (n[1] >= 3) { for (int b = 0; b < 3; b++) a[b] = c[0][b] - c[1][b]; if (l_unit(a) < 0.03f || a[2] > -0.6f) { a[0] = a[1] = 0; a[2] = -1; } }
+    for (int k = 0; k < 2; k++) {
+        const float x = (lo[k][0] + hi[k][0]) / 2, y = (lo[k][1] + hi[k][1]) / 2, z = k ? (lo[k][2] + hi[k][2]) / 2 : end - 0.012f;
+        for (int b = 0; b < 3; b++) c[k][b] = x * across[b] + y * up[b] + z * way[b];
+    }
+    memcpy(a, way, 12); if (n[1] >= 3) { for (int b = 0; b < 3; b++) a[b] = c[0][b] - c[1][b]; if (l_unit(a) < 0.03f || l_dot(a, way) < 0.6f) memcpy(a, way, 12); }
     float r = ((hi[0][0] - lo[0][0]) + (hi[0][1] - lo[0][1])) / 4; if (r < 0.042f) r = 0.042f; if (r > 0.075f) r = 0.075f;
-    c[0][2] = front + 0.012f;
     memset(cut, 0, sizeof *cut); cut->mean = r; cut->ok = LIMB_DIRS;
     l_point(cut->c, inv, c[0]); l_turn(cut->a, inv, a); l_unit(cut->a);
     float some[3] = { fabsf(cut->a[0]) < 0.7f, fabsf(cut->a[0]) >= 0.7f, 0 };
@@ -405,7 +414,7 @@ static int limb_knee(const Limb *l, int s, float split, float front, const float
     for (int k = 0; k < LIMB_DIRS; k++) {
         const float g = 6.2831853f * k / LIMB_DIRS; float at[3], best = 1e9f;
         cut->r[k] = r; l_at(at, cut->c, r * cosf(g), cut->u); l_at(at, at, r * sinf(g), cut->w); l_at(at, at, -0.03f, cut->a);
-        for (int i = 0; i < l->nv; i++) { l_point(q, l->A, l->v[i]); if ((q[0] > split) != s) continue; const float f = l_far(at, l->v[i]); if (f < best) { best = f; memcpy(uv[k], l->uv[i], 8); } }
+        for (int i = 0; i < l->nv; i++) { l_point(q, l->A, l->v[i]); if ((LIMB_SIDE(q) > split) != s) continue; const float f = l_far(at, l->v[i]); if (f < best) { best = f; memcpy(uv[k], l->uv[i], 8); } }
     }
     return 1;
 }
@@ -499,15 +508,22 @@ static void limb_sort(void)
             if (g[k].o[2] - all < 0.22f || g[k].o[2] - all > 0.8f) continue;
             /* she may sit askew: between the knees is where there is most room */
             float xs[256], wide = 0; int nx = 0;
-            for (int i = 0; i < l->nv && nx < 256; i++) { float q[3]; l_point(q, l->A, l->v[i]); if (q[2] > all + 0.12f) continue; int j = nx++; while (j > 0 && xs[j - 1] > q[0]) { xs[j] = xs[j - 1]; j--; } xs[j] = q[0]; }
-            for (int i = 1; i < nx; i++) if (xs[i] - xs[i - 1] > wide && fabsf((xs[i] + xs[i - 1]) / 2 - (xs[0] + xs[nx - 1]) / 2) < 0.15f * (xs[nx - 1] - xs[0])) { wide = xs[i] - xs[i - 1]; split = (xs[i] + xs[i - 1]) / 2; }
-            if (wide < 0.004f && nx > 1) split = (xs[0] + xs[nx - 1]) / 2;
-            for (int i = 0; i < l->nv; i++) { float q[3]; l_point(q, l->A, l->v[i]); const int s = q[0] > split; if (q[2] < front[s]) front[s] = q[2]; }
+            g_limb_lean = 0; g_limb_lean_z = all + 0.06f;
+            for (int turn = 0; turn < 2; turn++) {
+                for (int i = 0; i < l->nv && nx < 256; i++) { float q[3]; l_point(q, l->A, l->v[i]); if (q[2] > all + 0.12f) continue; const float x = LIMB_SIDE(q); int j = nx++; while (j > 0 && xs[j - 1] > x) { xs[j] = xs[j - 1]; j--; } xs[j] = x; }
+                for (int i = 1; i < nx; i++) if (xs[i] - xs[i - 1] > wide && fabsf((xs[i] + xs[i - 1]) / 2 - (xs[0] + xs[nx - 1]) / 2) < 0.15f * (xs[nx - 1] - xs[0])) { wide = xs[i] - xs[i - 1]; split = (xs[i] + xs[i - 1]) / 2; }
+                if (wide < 0.004f && nx > 1) split = (xs[0] + xs[nx - 1]) / 2;
+                if (turn) break;
+                const float lean = (g[k].o[0] - split) / (g[k].o[2] - g_limb_lean_z);
+                if (!(fabsf(lean) > 0.10f) || fabsf(lean) > 0.8f) break;
+                g_limb_lean = lean; nx = 0; wide = 0;
+            }
+            for (int i = 0; i < l->nv; i++) { float q[3]; l_point(q, l->A, l->v[i]); const int s = LIMB_SIDE(q) > split; if (q[2] < front[s]) front[s] = q[2]; }
             float inv[16]; seat_unturn(l->A, inv);
             const char *why = NULL; int ok = 1, plain = 0;
             if (g[k].o[2] - front[0] < 0.20f || g[k].o[2] - front[1] < 0.20f) { ok = 0; why = "one side is short"; }
             for (int s = 0; s < 2 && ok; s++) {
-                float ax[3] = { 0, 0, -1 }, a[3]; struct LimbCut x, y; float p[3]; int cut = 1;
+                float ax[3] = { -g_limb_lean, 0, -1 }, a[3]; l_unit(ax); struct LimbCut x, y; float p[3]; int cut = 1;
                 l_turn(a, inv, ax);
                 for (int turn = 0; turn < 3 && cut; turn++) {
                     float q[3] = { split, g[k].o[1], front[s] };
@@ -517,7 +533,7 @@ static void limb_sort(void)
                     for (int b = 0; b < 3; b++) a[b] = x.c[b] - y.c[b];
                     l_unit(a);
                     float hi = -1e9f;
-                    for (int i = 0; i < l->nv; i++) { float w[3], e[3]; l_point(w, l->A, l->v[i]); if ((w[0] > split) != s) continue; for (int b = 0; b < 3; b++) e[b] = l->v[i][b] - x.c[b]; const float f = l_dot(e, a); if (f > hi) hi = f; }
+                    for (int i = 0; i < l->nv; i++) { float w[3], e[3]; l_point(w, l->A, l->v[i]); if ((LIMB_SIDE(w) > split) != s) continue; for (int b = 0; b < 3; b++) e[b] = l->v[i][b] - x.c[b]; const float f = l_dot(e, a); if (f > hi) hi = f; }
                     l_at(l->cut[s].c, x.c, hi, a);
                 }
                 if (cut) {
@@ -529,8 +545,8 @@ static void limb_sort(void)
                 else { ok = 0; why = "no end to a thigh"; }
             }
             static int told_; if (told_ < 12) { told_++;
-                fprintf(stderr, "[limbs] thighs %d: %s, %d points, joint %.2f %.2f %.2f, reaching %.2f and %.2f, parted at %.3f (%.3f), by points %d, radius %.3f %.3f, sides %d %d\n", l->count, ok ? "found" : why, l->nv,
-                        g[k].o[0], g[k].o[1], g[k].o[2], g[k].o[2] - front[0], g[k].o[2] - front[1], split, wide, plain, l->cut[0].mean, l->cut[1].mean, l->cut[0].ok, l->cut[1].ok); }
+                fprintf(stderr, "[limbs] thighs %d: %s, %d points, joint %.2f %.2f %.2f, reaching %.2f and %.2f, parted at %.3f (%.3f), turned %.2f, by points %d, radius %.3f %.3f, sides %d %d\n", l->count, ok ? "found" : why, l->nv,
+                        g[k].o[0], g[k].o[1], g[k].o[2], g[k].o[2] - front[0], g[k].o[2] - front[1], split, wide, g_limb_lean, plain, l->cut[0].mean, l->cut[1].mean, l->cut[0].ok, l->cut[1].ok); }
             if (ok) { l->role = LIMB_LEGS; legs = 1; }
         } else if (g[k].person == 0) {
             for (int p = 0; p < g[k].n && !wheel; p++) { Limb *w = &g_limb[g[k].of[p]]; if (w->count > 30) limb_wheel_shape(w); if (w->role == LIMB_WHEEL) { wheel = 1; g_limb_wheel_of = w; } }

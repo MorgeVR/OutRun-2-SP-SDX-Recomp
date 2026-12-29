@@ -478,6 +478,7 @@ static float fx_ground(const float *box)
 }
 
 /* What takes the game's clip space to an eye's, for a kind of draw. */
+static int g_fx_tag;                    /* what is being drawn marks a car (or2_fx.h) */
 static void or2_matrix(int eye, int kind, const float *P, const float *box, float *M)
 {
     mat_identity(M);
@@ -517,6 +518,15 @@ static void or2_matrix(int eye, int kind, const float *P, const float *box, floa
         if (lens[0] == 0 || lens[5] == 0) return;
         S[0] = d * k / lens[0]; S[12] = d * x * (1 - k) / lens[0];
         S[5] = d * k / lens[5]; S[13] = d * y * (1 - k) / lens[5];
+        if (g_fx_tag && kind == EYE_SKY && box) {
+            /* a marker over a car: the game finds the car by its (widened)
+             * lens and hangs the marker so much of the picture above it. The
+             * car's place is that lens' measure, the lift the usual one's;
+             * and a little smaller than on a flat screen */
+            const float s = 0.7f, lift = 0.145f, usual = k > 0 ? lens[5] / k : lens[5];
+            S[0] *= s; S[12] = d * x * (1 - k * s) / lens[0];
+            S[5] *= s; S[13] = d * ((y - lift) / lens[5] + lift / usual) - S[5] * y;
+        }
         S[14] = -d;
         or2_frustum(t, lens[10], lens[14], e);
         mat_mul(e, e, view);
@@ -2030,11 +2040,13 @@ static int transform_call(CPU *c, HleId id, const char *n)
         }
         if (g_mark == g_frame && !g_replaying && glIsEnabled(GL_BLEND) && (kind == EYE_PLAIN || kind == EYE_WORLD)) fx_tell(n, c, kind, P);
         if (g_vr_world && !g_replaying && kind == EYE_WORLD && k == K_DRAWELEMENTS && glIsEnabled(GL_VERTEX_PROGRAM_ARB)) limb_watch(P, A32(0), AI32(1), A32(2), A32(3));
+        /* behind the car too the people get their hands: the game leaves them off for the headset's wide lens */
+        if (g_vr_world && kind == EYE_WORLD) or2_level();
+        const int car = g_vr_world && (g_seat_live || g_limb_cam_at == g_frame);
         if (g_seat_live && k == K_DRAWARRAYS && kind != EYE_WORLD && AI32(2) <= 6 && glIsEnabled(GL_BLEND)) limb_unshade();
-        if (g_seat_live && kind == EYE_WORLD && k == K_DRAWELEMENTS) {
-            if ((g_nfx_hide || g_mark == g_frame) && fx_close(c, P)) return 1;
-            or2_level();
-            if (glIsEnabled(GL_VERTEX_PROGRAM_ARB)) { if (limb_before(c, P)) return 1; glass_before(P); }
+        if (car && kind == EYE_WORLD && k == K_DRAWELEMENTS) {
+            if (g_seat_live && (g_nfx_hide || g_mark == g_frame) && fx_close(c, P)) return 1;
+            if (glIsEnabled(GL_VERTEX_PROGRAM_ARB)) { if (limb_before(c, P)) return 1; if (g_seat_live) glass_before(P); }
         }
         if (kind == EYE_DROP) return 1;
         if (kind == EYE_WORLD) {
