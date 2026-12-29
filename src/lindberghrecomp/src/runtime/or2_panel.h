@@ -40,15 +40,15 @@ static void sunset(HDC dc){
 }
 static int canReturn,returnChoice,canRetry,quitRow;
 /* The camera page opens with the seat in a headset, with the strength on a 3D screen. */
-enum {X_SEAT,X_VIEW,X_HANDS,X_DEPTH};
-static int lensExtras(void){return stereo_vr_menu()?3:stereo_strength()>=0?1:0;}
+enum {X_SEAT,X_VIEW,X_HANDS,X_WHEEL,X_LOCK,X_SHAKE,X_DEPTH};
+static int lensExtras(void){return stereo_vr_menu()?6:stereo_strength()>=0?1:0;}
 static int lensExtra(int i){return i<0||i>=lensExtras()?-1:stereo_vr_menu()?i:X_DEPTH;}
 static int or_count(void){
  if(page==TIME_TRIAL)return 8;
  if(page==HOME)return (split_id?8:14)+canReturn+canRetry;
  const int rows[]={11,10,11,PAD_COUNT+4,2,2,12,4,4,7,8,7,16,7,4,7,0,6};return rows[page]+(page==LENS?lensExtras():0);
 }
-static int or_step(void){return page==TIME_TRIAL?32:split_id&&page==HOME?41:page==LENS&&lensExtras()?(lensExtras()>1?44:56):page==MIXER?49:page==KEYS?36:page==PAD?29:page==COAST?26:page==VIDEO?39:page==HOME?(or_count()==16?25:or_count()==15?27:or_count()==14?29:or_count()==13?31:or_count()==12?33:36):page>=ARCADE?55:page==FEEDBACK?33:72;}
+static int or_step(void){return page==TIME_TRIAL?32:split_id&&page==HOME?41:page==LENS&&lensExtras()?(lensExtras()>1?33:56):page==MIXER?49:page==KEYS?36:page==PAD?29:page==COAST?26:page==VIDEO?39:page==HOME?(or_count()==16?25:or_count()==15?27:or_count()==14?29:or_count()==13?31:or_count()==12?33:36):page>=ARCADE?55:page==FEEDBACK?33:72;}
 static int or_top(void){return page==TIME_TRIAL?296:page==PERFORMANCE?345:page==COAST?134:split_id&&page==HOME?182:page==RADIO?237:page==HOME?148:(page==QUIT_GAME||page==RELOAD)?208:page>=FEEDBACK?148:148;}
 static int or_hit(int x,int y,int *dir){
  int w,h;SDL_GetWindowSize(g_win.win,&w,&h);
@@ -86,7 +86,10 @@ static const wchar_t *or_label(int i,wchar_t *v){
    int kind=lensExtra(i);
    if(kind==X_HANDS)wcscpy(v,hands[stereo_hands()]);
    if(kind==X_DEPTH)swprintf(v,64,L"%d%%",stereo_strength());
-   return kind==X_HANDS?L"Hands & feet":L"3D strength";
+   if(kind==X_WHEEL)wcscpy(v,hands[stereo_wheel()]);
+   if(kind==X_SHAKE)wcscpy(v,hands[stereo_rumble()]);
+   if(kind==X_LOCK)swprintf(v,64,L"%d deg",stereo_wheel_lock());
+   return kind==X_HANDS?L"Hands & feet":kind==X_WHEEL?L"VR wheel steering":kind==X_LOCK?L"Turn for full lock":kind==X_SHAKE?L"VR controller rumble":L"3D strength";
  }
  if(page==LENS){
    i-=lensExtras();
@@ -282,7 +285,7 @@ static void or_draw(HDC dc,HFONT title,HFONT item,HFONT hint){
  }
  if(page==LENS){
    const wchar_t *tips[]={L"Freeze the race and frame your shot",L"Widen the view as speed increases",L"Lean into fast turns",L"Ease sudden changes in direction",L"Turn all three effects off",L"Save and return to Pit stop"};
-   const wchar_t *extra[]={L"Move your seat and see it change, race frozen",L"Also on the View button while racing",L"Drawn on the driver and passenger in the car",L"How far apart the two pictures are"};
+   const wchar_t *extra[]={L"Move your seat and see it change, race frozen",L"Also on the View button while racing",L"Drawn on the driver and passenger in the car",L"Hold both controllers like a wheel    /    Click left stick",L"How far to turn the VR wheel",L"Strength is under Drivers & feedback",L"How far apart the two pictures are"};
    int kind=lensExtra(row);
    pause_text(dc,hint,34,98,kind>=0?extra[kind]:tips[row-lensExtras()],ice);
  }

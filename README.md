@@ -41,6 +41,7 @@ The alternate path has been exercised on Mesa llvmpipe and on NVIDIA hardware. P
 * The **View** button changes between **Exterior**, **Interior**, **Dash** and **Front of car**. A click of the right stick is the game's own View button. The four views need the game's normal camera behind the car.
 * Pause a race and choose **VR seat & camera**, then **Adjust VR seat**. The race stands still while you move the seat and look around. Each car keeps its own positions in Local/vr-seat.txt.
 * In the car, the driver and passenger get modelled hands, lower legs and shoes, which the game leaves out. **Hands & feet** on the same page turns them off. On a 3D screen, **3D, camera & Photo Mode** has the **3D strength**.
+* The headset's controllers can drive too: triggers for gas and brake, left stick to steer, right stick up and down (or the grips) for gears and left and right for the music track, A for the view, B for Start, X for a coin and Y for Pit stop. With **VR wheel steering** on, hold both like a steering wheel; **Turn for full lock** sets how far to turn, and pressing the left stick switches it while driving. They shake with drifts, bumps and crashes unless **VR controller rumble** is off. Pads, wheels and the keyboard work as before.
 * Press **Home** to recentre.
 * Some enhanced effects are off in both modes: ambient occlusion, reflections, shadow maps and TAA.
 * Click both sticks, or press **Insert**, to save a picture of each eye and list its effects in Local/runtime.log. Include these when something looks doubled or out of place.

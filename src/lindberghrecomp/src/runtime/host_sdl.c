@@ -459,6 +459,7 @@ static void notice_pad(int i){
    else if(active)noticeConsumed[i]|=mask;
  }
 }
+#include "or2_vrpad.h"
 unsigned or2_axis(unsigned ch){
  if(ch>=8)return 0;
  int seat=ch/4;ch%=4;
@@ -486,12 +487,14 @@ unsigned or2_axis(unsigned ch){
        keyX+=diff>step?step:diff< -step?-step:diff;
      }
      if(keyX)x=keyX;
+     if(!x&&!split_id&&vrDrives())x=(int)(32000*vrSteer);
    }
    return 32768+x;
  }
  if(ch==1||ch==2){
  int v=pedal(pad,ch-1);
  if(seat==active && race_key(ch+1))v=32767;
+ if(seat==active && !split_id && vrDrives())v=max(v,(int)(32767*(ch==1?vrPad.gas:vrPad.brake)));
  if(seat==active && getenv("OR2_TEST") && ch==1 && g_frame>1100 && (g_frame%180<65 || (getenv("OR2_DRIVE") && g_frame>1700)))v=32767;
  return v>0?2*v:0;
  }
@@ -535,6 +538,7 @@ static void track_poll(int slot,int sync){
    if(pedal(pad,PAD_PREV+k)>threshold)held|=1u<<k;
  }
  unsigned press=held&~trackHeld[slot];trackHeld[slot]=held;
+ if(vrLive&&stereo_wheel()&&(vrPad.grip[0]>.2f||vrPad.grip[1]>.2f))return;   /* holding on to the wheel */
  if(split_id==2||sync||!press||held==3||slot!=pad_slot(driver_id())||!inRace()||g_pause_requested)return;
  int now=or2_request>=0&&or2_request<15?or2_request:radioLive();
  int n=15+fileCount;
@@ -543,8 +547,22 @@ static void track_poll(int slot,int sync){
 }
 static void pad_poll(void)
 {
-    static int coin_was[2];
+    static int coin_was[2],vr_coin;
     unsigned held = 0;
+    if(!split_id){
+        int coin;vrpad_poll();
+        unsigned b=vrpad_bits(&coin);
+        held|=b|(driver_id()?as_p2(b):0);
+        if(coin&&!vr_coin)g_cab.coins[0]++;
+        vr_coin=coin;
+        static int turned;
+        const float *s=vrPad.stick[1];int side=vrDrives()&&fabsf(s[0])>(turned?.35f:.7f)&&fabsf(s[1])<.6f?s[0]>0?1:-1:0;
+        if(side&&!turned&&inRace()&&!g_pause_requested){
+            int now=or2_request>=0&&or2_request<15?or2_request:radioLive(),n=15+fileCount;
+            tuneTrack(now<0||now>=n?side>0?0:n-1:(now+side+n)%n);
+        }
+        turned=side;
+    }
     for (int i = 0; i < 2; i++) {
         int coin = 0;
         if(split_id&&(i!=split_id-1||(split_id==2&&split_keyboard)))continue;
@@ -2730,6 +2748,9 @@ static int hotd4_pause_loop(int w, int h)
                     if(kind==X_SEAT&&select){if(stereo_seat_ready()){action=SEAT_SETUP;break;}saveError=4;}
                     else if(kind==X_VIEW&&(select||delta)){stereo_seat_view(d);stereo_seat_keep();}
                     else if(kind==X_HANDS&&(select||delta))stereo_hands_set(!stereo_hands());
+                    else if(kind==X_WHEEL&&(select||delta))stereo_wheel_set(!stereo_wheel());
+                    else if(kind==X_SHAKE&&(select||delta))stereo_rumble_set(!stereo_rumble());
+                    else if(kind==X_LOCK&&(select||delta)){int a=stereo_wheel_lock()+10*d;stereo_wheel_lock_set(a>270?30:a<30?270:a);}
                     else if(kind==X_DEPTH&&(select||delta)){int p=(stereo_strength()+5)/10*10+10*d;stereo_strength_set(p>200?0:p<0?200:p);}
                     select=delta=0;
                 }
@@ -2946,6 +2967,7 @@ static void frame_gl(void *arg)
     if(getenv("OR2_PROBE")&&g_frame%300==0)fprintf(stderr,"[arcade-test] frame %u mode %u region %u credit %u timer %u score %u speed %u\n",g_frame,rd32(GVA(0x8303cf4)),rd32(GVA(0x826a9fc)),rd8(GVA(0x89498df)),rd32(GVA(0x830b748)),scorePeak,book.peak);
     if(course_loading())coastPrepare();
     if(lostPads()||g_pause_requested)stop_motors();else drive_effects();
+    if(!split_id)vrpad_feel();
     flowInterpose();
     if(bootDisplay==1||or2_target||activeRes>=6||current.aa||(current.crt&&current.intensity)||or2_w!=or2_display_w||or2_h!=or2_display_h)drawOutput(0);
     if(getenv("OR2_PROBE")&&g_frame%90==0&&rd32(GVA(0x8303cf4))==13)

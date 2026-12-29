@@ -128,6 +128,8 @@
 !/src/lindberghrecomp/src/runtime/or2_time_panel.h
 !/src/lindberghrecomp/src/runtime/or2_times.h
 !/src/lindberghrecomp/src/runtime/or2_viewfinder.h
+!/src/lindberghrecomp/src/runtime/or2_vrhands.h
+!/src/lindberghrecomp/src/runtime/or2_vrpad.h
 !/src/lindberghrecomp/src/runtime/or2_xr.h
 !/src/lindberghrecomp/src/runtime/overrides.c
 !/src/lindberghrecomp/src/runtime/photo_camera.h

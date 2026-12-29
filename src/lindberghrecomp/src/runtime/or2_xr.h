@@ -59,6 +59,9 @@ static struct {
 
 #define VR_LOG(...) fprintf(stderr, "[vr] " __VA_ARGS__)
 
+static int vr_fail(const char *what, XrResult r);
+#include "or2_vrhands.h"
+
 /* ---- finding the runtime ---- */
 static int vr_runtime_path(wchar_t *out, size_t room)
 {
@@ -129,6 +132,7 @@ static int vr_load(void)
 #define X(f) if (XR_FAILED(r = get(vr.instance, #f, (PFN_xrVoidFunction *)&p_##f))) return vr_fail(#f " lookup", r);
     XR_FUNCS(X)
 #undef X
+    vh_load(get);
     XrInstanceProperties ip = { XR_TYPE_INSTANCE_PROPERTIES };
     if (XR_SUCCEEDED(p_xrGetInstanceProperties(vr.instance, &ip)))
         VR_LOG("%s %u.%u.%u\n", ip.runtimeName, (unsigned)XR_VERSION_MAJOR(ip.runtimeVersion), (unsigned)XR_VERSION_MINOR(ip.runtimeVersion), (unsigned)XR_VERSION_PATCH(ip.runtimeVersion));
@@ -165,6 +169,7 @@ static int vr_session(VrChain chain[3])
     XrReferenceSpaceCreateInfo rs = { XR_TYPE_REFERENCE_SPACE_CREATE_INFO, NULL, XR_REFERENCE_SPACE_TYPE_LOCAL, { { 0, 0, 0, 1 }, { 0, 0, 0 } } };
     r = p_xrCreateReferenceSpace(vr.session, &rs, &vr.space);
     if (XR_FAILED(r)) return vr_fail("xrCreateReferenceSpace", r);
+    vh_start();
     int64_t formats[256]; n = 0;
     r = p_xrEnumerateSwapchainFormats(vr.session, 256, &n, formats);
     if (XR_FAILED(r) || !n) return vr_fail("xrEnumerateSwapchainFormats", r);
@@ -263,6 +268,7 @@ static int vr_paint_room(VrChain *c, GLuint fbo)
     return ok;
 }
 
+static void vr_yaw_only(const float *q, float *out);
 static DWORD WINAPI vr_thread(void *arg)
 {
     (void)arg;
@@ -344,6 +350,13 @@ static DWORD WINAPI vr_thread(void *arg)
         uint32_t nv = 0;
         int around_ok = room && XR_SUCCEEDED(p_xrLocateViews(vr.session, &li, &vs, 2, &nv, here)) && nv == 2 &&
                         (vs.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT);
+        {
+            const XrQuaternionf *q = &here[0].pose.orientation;
+            float full[4] = { q->x, q->y, q->z, q->w }, y[4];
+            vr_yaw_only(full, y);
+            const float right[2] = { 1 - 2 * y[1] * y[1], -2 * y[1] * y[3] };       /* x and z */
+            vh_poll(fs.predictedDisplayTime, right);
+        }
         for (int e = 0; e < 2; e++) {
             XrSwapchainSubImage im = { chain[2].chain, { { 0, 0 }, { chain[2].w, chain[2].h } }, 0 };
             memset(&rv[e], 0, sizeof rv[e]);

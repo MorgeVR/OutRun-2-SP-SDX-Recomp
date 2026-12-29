@@ -23,6 +23,21 @@ int  stereo_seat_show(int recentre);
 int  stereo_strength(void);              /* of the side by side picture, in percent; -1: not shown so */
 void stereo_strength_set(int percent);
 int  stereo_hands(void);                 /* hands and feet drawn */
+/* the headset's controllers (or2_vrhands.h), and holding them like a wheel */
+typedef struct {
+    int live, hands;                    /* there; both seen */
+    float gas, brake, grip[2], stick[2][2], hand[2][3], right[2];   /* left, right; right: the head's, x and z */
+    unsigned buttons;                   /* A, B, X, Y, menu, left stick */
+} LgVrPad;
+int  stereo_vr_pad(LgVrPad *out);
+void stereo_vr_shake(float left, float right);
+void host_vr_pressed(unsigned buttons, int way);
+int  stereo_rumble(void);
+void stereo_rumble_set(int on);
+int  stereo_wheel(void);
+void stereo_wheel_set(int on);
+int  stereo_wheel_lock(void);            /* degrees to full lock */
+void stereo_wheel_lock_set(int degrees);
 void stereo_hands_set(int n);
 void stereo_seat_begin(void);
 void stereo_seat_end(int keep);
