@@ -77,7 +77,7 @@ static int hotd4_special_menu(void){const char *v=getenv("HOTD4SP_MENU");return 
 #if defined(_WIN64) && !defined(LINDBERGH_OPENXR) && !defined(LINDBERGH_VULKAN)
 #define HOTD4_DESKTOP_PAUSE 1
 #include "hotd4_controls.h"
-static int g_pause_requested;
+static int g_pause_requested,operatorPanel;
 static void sinden_border_draw(int width, int height);
 static int extra_crosshair_draw(float x, float y, float scale);
 static int crosshair_size_get(void);
@@ -1117,8 +1117,14 @@ static void or2_keyboard(SDL_Keysym key,int down){
    }
    return;
  }
- const HostAction act[]={ACT_COIN1,ACT_START1,ACT_UP,ACT_DOWN,ACT_BUTTON1};
- for(int i=4;i<9;i++)if(current.keys[i]==sc){cabinet_action(act[i-4],down);return;}
+ const HostAction act[]={ACT_COIN1,ACT_START1,ACT_UP,ACT_DOWN,ACT_BUTTON1,ACT_TEST,ACT_SERVICE};
+ for(int i=4;i<OR_KEYS;i++)if(current.keys[i]==sc){
+   if(i>=OR_TEST)fprintf(stderr,"[operator] %s %s frame %u\n",i==OR_TEST?"test":"service",down?"down":"up",g_frame);
+   /* The arcade Test bit asks SegaBoot to relaunch the cabinet into a
+      different executable. On PC, open the local operator page instead. */
+   if(i==OR_TEST){if(down){operatorPanel=1;g_pause_requested=1;}return;}
+   cabinet_action(act[i-4],down);return;
+ }
 }
 static void pump(void)
 {
@@ -1378,7 +1384,7 @@ int host_window_open(const char *title)
         return 0;
     }
 
-    fprintf(stderr,"[wheel] SDX RC5 Fix 1 / 0.8.0-rc5-fix1 / Wheel Test 09 / comparison / requested source %d tuning %d\n",current.wheel,current.ffbTune);
+    fprintf(stderr,"[wheel] SDX RC5 Fix 2 / 0.8.0-rc5-fix2 / Wheel Test 09 / comparison / requested source %d tuning %d\n",current.wheel,current.ffbTune);
     wtFromLauncher();
     if(wtActive&&!wtMethodSaved){
       for(int ix=0;ix<SDL_NumJoysticks();ix++)if(wtIndex(ix)&&wtCanForce(ix)){
@@ -2718,7 +2724,8 @@ static int hotd4_pause_loop(int w, int h)
     stop_motors();wtLeverArmed=0;wtGate=(WTGate){0};testResult=0;
     int entryTAA=0;
     canRetry=inRace()&&(!pair||pair->racing[2-split_id]);canReturn=getenv("OR2_LAUNCHED")!=NULL;returnChoice=0;
-    if(!split_id){load_book();save_book();}draft=current;page=lostPads()?RESCUE:HOME;row=orListen=saveError=0;
+    if(!split_id){load_book();save_book();}draft=current;page=lostPads()?RESCUE:operatorPanel&&!pair?ARCADE:HOME;row=orListen=saveError=0;
+    operatorPanel=0;
     ready = ready && pause_panel(&menu);
 
     int action = PAUSE_UNAVAILABLE;
@@ -2814,7 +2821,7 @@ static int hotd4_pause_loop(int w, int h)
                 if(input>=0){
                     ORSettings tmp=draft;
                     int *arr=page==PAD?tmp.pad:tmp.keys,ix=page==PAD?row-2:row;
-                    for(int i=0;i<(page==PAD?PAD_COUNT:9);i++)if(arr[i]==input)arr[i]=arr[ix];
+                    for(int i=0;i<(page==PAD?PAD_COUNT:OR_KEYS);i++)if(arr[i]==input)arr[i]=arr[ix];
                     arr[ix]=input;
                     if(valid_settings(&tmp)){draft=tmp;orListen=saveError=0;}
                     else saveError=2;
@@ -2826,6 +2833,11 @@ static int hotd4_pause_loop(int w, int h)
                 SDL_Keycode k=e.key.keysym.sym;
                 back=k==SDLK_ESCAPE;select=k==SDLK_RETURN||k==SDLK_KP_ENTER||k==SDLK_SPACE;
                 move=(k==SDLK_DOWN)-(k==SDLK_UP);delta=(k==SDLK_RIGHT)-(k==SDLK_LEFT);
+                if(page==ARCADE&&!split_id&&!move&&!delta&&!back&&!select){
+                    SDL_Scancode sc=e.key.keysym.scancode?e.key.keysym.scancode:SDL_GetScancodeFromKey(k);
+                    if(sc==current.keys[OR_SERVICE])move=1;
+                    if(sc==current.keys[OR_TEST])select=1;
+                }
             }else if(e.type==SDL_CONTROLLERBUTTONDOWN){
                 int k=e.cbutton.button;back=k==SDL_CONTROLLER_BUTTON_B;
                 if(page==HOME&&k==SDL_CONTROLLER_BUTTON_START&&inRace())break;
@@ -2949,7 +2961,7 @@ static int hotd4_pause_loop(int w, int h)
                 if(page==ADVANCED)memset(draft.advanced,0,sizeof draft.advanced);
                 if(page==COAST)coastPreset(&draft,draft.style);
                 if(page==VIDEO){draft.resolution=defaults.resolution;draft.bloom=draft.sun=10;selectAA(raceAA(&defaults));draft.af=4;draft.reflect=2;draft.display=defaults.display;draft.refresh=0;draft.vsync=defaults.vsync;}
-                if(page==ARCADE){draft.freeplay=defaults.freeplay;draft.level=defaults.level;draft.bonus=0;draft.region=defaults.region;draft.autoskip=defaults.autoskip;}
+                if(page==ARCADE){draft.freeplay=defaults.freeplay;draft.level=defaults.level;draft.bonus=0;draft.region=defaults.region;draft.autoskip=defaults.autoskip;draft.courses=draft.attractAudio=0;}
                 if(page==MIXER){draft.music=draft.motor=draft.voices=draft.effects=draft.skid=draft.sensitivity=100;draft.ramp=defaults.ramp;}
                 if(page==WHEEL_LAB){
                  draft.output=defaults.output;draft.force=defaults.force;draft.vibration=defaults.vibration;
@@ -2994,6 +3006,8 @@ static int hotd4_pause_loop(int w, int h)
                     if(row==2)draft.bonus=(draft.bonus+65+d*5)%50-15;
                     if(row==3)draft.region=(draft.region+3+d)%3;
                     if(row==4)draft.autoskip^=1;
+                    if(row==5)draft.courses^=1;
+                    if(row==6)draft.attractAudio=(draft.attractAudio+3+d)%3;
                 }else if(page==MIXER){
                     int *values[]={&draft.music,&draft.motor,&draft.voices,&draft.effects,&draft.skid,&draft.sensitivity,&draft.ramp};
                     if(row<7){

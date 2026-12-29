@@ -449,4 +449,49 @@ int or2_credit_target(unsigned tex){
  if(tex==rd32(GVA(0x8274590)))return 1;
  return tex==rd32(GVA(0x8274594))?2:0;
 }
+/* Copy the live scene immediately after its sprite draw, before any text
+   or fades. Reading the texture by FBO avoids shader sampling on ARB. */
+static void creditInset(void){
+ static unsigned last;
+ if(!(portVP||portFP)||last==g_frame)return;
+ GLuint src=rd32(GVA(0x8274590));
+ if(!src)return;
+ GLint active=0,tex=0;
+ glGetIntegerv(GL_ACTIVE_TEXTURE,&active);
+ if(active!=GL_TEXTURE0)glActiveTexture(GL_TEXTURE0);
+ glGetIntegerv(GL_TEXTURE_BINDING_2D,&tex);
+ if(active!=GL_TEXTURE0)glActiveTexture(active);
+ if(tex!=(GLint)src)return;
+ static GLuint readFB;static int reported;
+ GLint read=0,draw=0,dst=0;
+ glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&draw);
+ if(!draw)return;
+ glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,
+                                        GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME,&dst);
+ if(!dst||dst==(GLint)src)return;
+ glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);
+ if(!readFB)glGenFramebuffers(1,&readFB);
+ if(!readFB)return;
+ glBindFramebuffer(GL_READ_FRAMEBUFFER,readFB);
+ glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,src,0);
+ glReadBuffer(GL_COLOR_ATTACHMENT0);
+ GLenum status=glCheckFramebufferStatus(GL_READ_FRAMEBUFFER);
+ int ok=status==GL_FRAMEBUFFER_COMPLETE&&glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+ if(ok){
+   int width=or2_w*9>or2_h*16?or2_h*16/9:or2_w,x=(or2_w-width)/2;
+   GLboolean scissor=glIsEnabled(GL_SCISSOR_TEST),srgb=glIsEnabled(GL_FRAMEBUFFER_SRGB);
+   if(scissor)glDisable(GL_SCISSOR_TEST);
+   if(srgb)glDisable(GL_FRAMEBUFFER_SRGB);
+   glBlitFramebuffer(0,0,or2_w,or2_h,x+width/10,or2_h/4,x+width/2,or2_h*3/4,GL_COLOR_BUFFER_BIT,GL_LINEAR);
+   if(scissor)glEnable(GL_SCISSOR_TEST);
+   if(srgb)glEnable(GL_FRAMEBUFFER_SRGB);
+ }
+ glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,0,0);
+ glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
+ if(reported!=(ok?1:2)){
+   fprintf(stderr,"[credits] %s source %u destination %d status %x\n",ok?"direct blit":"sprite fallback",src,dst,status);
+   reported=ok?1:2;
+ }
+ if(ok)last=g_frame;
+}
 int or2_stream_race(void){return split_id&&hdr.composed&&current.refresh&&inRace();}

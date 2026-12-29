@@ -16,7 +16,7 @@ using System.Drawing.Drawing2D;
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
 static class Kit {
- internal const string Version="0.8.0-rc5-fix1";
+ internal const string Version="0.8.0-rc5-fix2";
  internal static readonly string Root=AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
  internal static readonly string Data=Path.Combine(Root,"Local"), Bin=Path.Combine(Data,"win64"),
     Game=Path.Combine(Data,@"test\disk0\Jennifer"), Ini=Path.Combine(Data,"OutRun.ini"),
@@ -188,7 +188,7 @@ static class Kit {
       if(proc.ExitCode==4&&args.StartsWith("Jennifer_VGA --"))
          throw new IOException("Invalid OutRun.ini. Restore settings or move the file aside. Your file was kept.");
       if(proc.ExitCode!=0&&revocationOffline&&Path.GetFileName(file)=="curl.exe")
-         throw new IOException("Windows could not reach a certificate revocation server (0x80092013). Run Prepare-Offline.cmd on a PC with working downloads, then copy its Offline folder beside Start.exe and retry.");
+         throw new IOException("Windows could not reach a certificate revocation server (0x80092013). Run Prepare-Offline.cmd. If the error repeats, open Local\\Download-tools.html and follow the manual steps.");
       if(proc.ExitCode!=0&&missingZstd&&Path.GetFileName(file)=="tar.exe")throw new MissingZstd();
       Require(proc.ExitCode==0,Path.GetFileName(file)+" failed ("+proc.ExitCode+"). Check Local\\setup.log for details.");
     }
@@ -215,7 +215,7 @@ static class Kit {
       Require(File.Exists(source),"Missing "+name+" in the offline folder. Run Prepare-Offline.cmd again or move Offline away to use online setup.");
       Plain(source);File.Copy(source,path);
       File.SetAttributes(path,FileAttributes.Normal);
-    }else Run(Path.Combine(Environment.SystemDirectory,"curl.exe"),
+    }else if(!TryCached(path,name,sha))Run(Path.Combine(Environment.SystemDirectory,"curl.exe"),
        "-q -fsSL --proto =https --proto-redir =https --max-time 300 --retry 2 -o "+Q(path)+" "+Q(url),work);
     Require(Hash(path)==sha,"Package verification failed. Get a fresh copy of "+name);
     return path;
@@ -225,6 +225,52 @@ static class Kit {
  const string ZstdUrl="https://github.com/meta/zstd/releases/download/v1.6.0/"+ZstdName;
  const string RepoUrl="https://repo.msys2.org/mingw/mingw64/";
  internal static readonly string Offline=Path.Combine(Root,"Offline");
+ // Check the package archives only. Never invoke a system MSYS2 toolchain
+ // or depend on its version. Fetch rechecks our private copy before use.
+ static bool TryCached(string path,string name,string sha){
+    foreach(string folder in new[]{Environment.GetEnvironmentVariable("SDX_PACKAGE_CACHE"),
+                                @"C:\msys64\var\cache\pacman\pkg",@"D:\msys64\var\cache\pacman\pkg"}){
+      if(String.IsNullOrWhiteSpace(folder)||!Directory.Exists(folder))continue;
+      try{
+        string from=Child(InputPath(folder),name);
+        if(!File.Exists(from))continue;
+        Plain(from);
+        if(Hash(from)!=sha)continue;
+        File.Copy(from,path);
+        File.SetAttributes(path,FileAttributes.Normal);
+        Report("Reused verified package "+name);
+        return true;
+      }catch(UnauthorizedAccessException){if(File.Exists(path))throw;}
+       catch(IOException){if(File.Exists(path))throw;}
+    }
+    return false;
+ }
+ static IEnumerable<string[]> RequiredPackages(){
+    foreach(string row in File.ReadAllLines(Path.Combine(Root,"packages.lock"))){
+       var col=row.Split(' ');string name=col[1];
+       Require(name.Length>0&&name.All(c=>Char.IsLetterOrDigit(c)||"._+-".Contains(c))&&
+               col[0].Length==64&&col[0].All(Uri.IsHexDigit),"Invalid package entry.");
+       yield return new[]{name,col[0],RepoUrl+name};
+    }
+    yield return new[]{ZstdName,ZstdSha,ZstdUrl};
+ }
+ internal static void ManualLinks(){
+    string file=Child(Data,"Download-tools.html");Plain(file);
+    var html=new StringBuilder("<!doctype html><meta charset=utf-8><title>SDX offline setup</title>"+
+      "<style>body{font:17px/1.5 Segoe UI,sans-serif;max-width:950px;margin:3em auto;background:#10152e;color:#eef6ff}"+
+      "a{color:#7feafa}h1{color:#ffd05c}li{margin:1em 0;overflow-wrap:anywhere}code{font-size:14px}</style>"+
+      "<h1>SDX &middot; Offline setup</h1><p>Download each missing file from its official link. Keep the filenames and save the archives "+
+      "without unpacking them in <b>Offline</b> beside <b>Start.exe</b>. Use a different PC if certificate checks fail. "+
+      "Run <b>Prepare-Offline.cmd</b> again to verify all files, then start the installer.</p><ol>");
+    foreach(var item in RequiredPackages()){
+       string name=item[0],source=Child(Offline,name);
+       Plain(source);
+       if(File.Exists(source)&&Hash(source)==item[1])continue;
+       html.Append("<li><a href=\"").Append(item[2]).Append("\">").Append(name)
+           .Append("</a><br><code>SHA-256 ").Append(item[1]).Append("</code></li>");
+    }
+    File.WriteAllText(file,html.Append("</ol>").ToString(),Encoding.UTF8);
+ }
  static void CachePackage(string work,string name,string sha,string url){
     string dest=Child(Offline,name);
     Plain(dest);
@@ -232,7 +278,7 @@ static class Kit {
        Require(Hash(dest)==sha,"Wrong checksum. Move "+name+" out of Offline and retry.");
        return;
     }
-    Console.WriteLine("Downloading "+name);
+    Console.WriteLine("Preparing "+name);
     string file=Fetch(work,null,name,sha,url);
     File.Move(file,dest);
  }
@@ -241,13 +287,12 @@ static class Kit {
     string work=Path.Combine(Data,"fetch-"+Guid.NewGuid().ToString("N"));
     Directory.CreateDirectory(work);
     try{
-       foreach(string row in File.ReadAllLines(Path.Combine(Root,"packages.lock"))){
-         var col=row.Split(' ');string name=col[1];
-         Require(name.All(c=>Char.IsLetterOrDigit(c)||"._+-".Contains(c)),"Invalid package name.");
-         CachePackage(work,name,col[0],RepoUrl+name);
-       }
-       CachePackage(work,ZstdName,ZstdSha,ZstdUrl);
+       foreach(var item in RequiredPackages())CachePackage(work,item[0],item[1],item[2]);
        Report("Offline package set verified.");
+    }catch(Exception){
+       try{ManualLinks();Report(@"Open Local\Download-tools.html for the remaining downloads.");}
+       catch(Exception e){Report("Could not write manual links. "+e.Message);}
+       throw;
     }finally{
        foreach(string file in Directory.GetFiles(work))File.Delete(file);
        Directory.Delete(work);
@@ -410,6 +455,7 @@ static class Start {
      if(args.Length==0&&Kit.Ready&&(Control.ModifierKeys&Keys.Shift)==0){Launch();return 0;}
      if(args.Length==0||args[0]=="--setup"){Application.Run(new Setup());return 0;}
      switch(args[0]){
+      case "--list-tools": Kit.ManualLinks();Console.WriteLine(@"Open Local\Download-tools.html");break;
       case "--download-tools": Kit.PrepareOffline();break;
       case "--install": Kit.Install(args[1],args.Length>2?args[2]:null,0,2,2,60);break;
       case "--upgrade": Kit.Install(null,args.Length>1?args[1]:null,Kit.Number(Kit.Monitor,0),-1,-1,-1);break;

@@ -1,9 +1,17 @@
 @echo off
 setlocal
+if /I "%~1"=="/list" (
+  "%~dp0Start.exe" --list-tools
+  if errorlevel 1 exit /b 1
+  echo Open Local\Download-tools.html to download the missing archives in a browser.
+  exit /b 0
+)
+if not "%~1"=="" set "SDX_PACKAGE_CACHE=%~f1"
 echo Preparing the SDX offline tools. No game files are needed.
 "%~dp0Start.exe" --download-tools
 if errorlevel 1 (
-  echo Download failed. See Local\setup.log and retry on a connection with working certificate checks.
+  echo Could not finish. Check Local\setup.log.
+  if exist "%~dp0Local\Download-tools.html" echo Open Local\Download-tools.html for manual downloads. Keep certificate checks enabled.
   pause
   exit /b 1
 )

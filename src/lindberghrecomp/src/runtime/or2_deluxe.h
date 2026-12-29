@@ -18,7 +18,9 @@ static float sceneNear(void){
  return current.detail[2]&&(n==.2f||n==.4f)&&rdss(GVA(0x8713af4))==4000.f?n:.1f;
 }
 #include "or2_coast.h"
+static void creditInset(void);
 void or2_sprite(int enter){
+ if(!enter&&rd32(GVA(0x8303cf4))==22)creditInset();
  if(enter&&photoPass!=2)coastDraw();
  if(enter&&photoPass==1)studioGrab();
  static GLint vp[4];static int changed;

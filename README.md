@@ -2,6 +2,15 @@
 
 An unofficial Windows x64 port for the SDX 1.003 revision. This kit ships no game executable, generated game code, graphics, audio, saves or other original game files. You supply an extracted copy of the supported game. The installer reads that copy, validates 2,063 files and creates a separate local installation.
 
+## RC5 Fix 2
+
+**Single Player operator controls.** Press **T** for Arcade settings, **S** to move down, and **T** to select. Arrows, Enter and the controller still work. Save with **Apply settings**. In the pause menu, **Keyboard** lets you rebind Test and Service. Existing driving bindings have priority on upgrade. Outside the menu Service sends the arcade service input. On a PC the Test key opens this panel because the cabinet's separate SegaBoot program is unavailable.
+
+* Enable **15 continuous courses** before the next game mode selection. The two extra choices are on the right, for OutRun and Time Attack. **Original** keeps the arcade assignment. Linked play is unchanged.
+* Set **Attract sound** to Original, Off or On for the next demo sequence.
+* **Offline installation** can reuse exact package matches from the standard C: or D: MSYS2 pacman cache. If preparation fails, open **Local/Download-tools.html**. It lists missing or mismatched archives with their official links and SHA-256 values. Save them in **Offline** beside **Start.exe**, then rerun **Prepare-Offline.cmd**. To get the list directly, run `Start.exe --list-tools`. To use another cache, drop the package folder on **Prepare-Offline.cmd**. No system toolchain is modified.
+* **Radeon credits test**. The compatibility renderer uses a framebuffer copy for the animated credits inset. Please include the `[credits]` lines from Local/runtime.log in reports.
+
 ## RC5 Fix 1
 
 * **Offline setup** for machines where Windows cannot reach a certificate revocation server. Extract the portable ZIP on a Windows PC with working downloads and run **Prepare-Offline.cmd** (or run `Start.exe --download-tools`). After verification, copy the complete **Offline** folder next to **Start.exe** on the gaming PC. Run **Start.exe** there and select your own extracted game. Setup checks the pinned SHA-256 hashes again and skips network downloads. To resume an interrupted transfer, run the preparation step again. Move **Offline** away to return to online setup.
@@ -18,7 +27,7 @@ This kit opens at the live input preview for a fresh Thrustmaster T300RS setup m
 
 ## Wheel Test 09 · Compare wheel feedback from the pause menu
 
-Install **SDX-Portable-win64-0.8.0-rc5-fix1.zip** in a fresh folder and keep 08 for comparison. Start with **Start.exe**, supply your own game files, then press **W** in the launcher. Centre the wheel, calibrate the axes and check the pedal meters with forces off. Press **F** to cycle Off, 5%, 10% and 20%. Save with **Enter**. Keep the driver at a low setting and begin at **5%** in the game. **F8** cuts game output for the session. Stop immediately if the wheel pulls away from centre.
+Install **SDX-Portable-win64-0.8.0-rc5-fix2.zip** in a fresh folder and keep 08 for comparison. Start with **Start.exe**, supply your own game files, then press **W** in the launcher. Centre the wheel, calibrate the axes and check the pedal meters with forces off. Press **F** to cycle Off, 5%, 10% and 20%. Save with **Enter**. Keep the driver at a low setting and begin at **5%** in the game. **F8** cuts game output for the session. Stop immediately if the wheel pulls away from centre.
 
 Open **Pause → Drivers & feedback → FFB method & setup**. Select a method and **Apply settings**. Back cancels edits on this page. With no saved method, recognised Logitech and Thrustmaster profiles start on **Enhanced**. Other profiles start on Classic. A saved method, including Classic, takes priority across the installation. Choosing a method leaves the launcher force limit unchanged.
 

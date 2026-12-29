@@ -1,4 +1,5 @@
 /* OutRun settings. UI works on draft, commit on Apply. */
+enum { OR_TEST=9, OR_SERVICE, OR_KEYS };
 enum { PAD_PREV=8, PAD_NEXT, PAD_COUNT };
 /* Output is independent of the physics / arcade source. The all-zero
    encoding keeps old profiles on the Wheel Test 07 signal path. */
@@ -37,7 +38,7 @@ static int wtMinimum(int model,WTControl p){
 }
 typedef struct {
  int resolution,bloom,sun,aa,af,stick,dead;
- int keys[9],pad[PAD_COUNT];
+ int keys[OR_KEYS],pad[PAD_COUNT];
  int force,vibration,shared,crt,intensity;
  int reflect;
  int freeplay,level,bonus,region,autoskip,sensitivity,ramp,display,music,motor,effects;
@@ -53,6 +54,7 @@ typedef struct {
  int wheel; /* wheel forces: 0 physics, 1 the game's own, 2 both */
  int ffbTune; /* 0 Auto, 1 Classic, 2 Centre, 3 Road, 4 Both */
  WTControl output;
+ int courses,attractAudio;
 } ORSettings;
 enum {HOME,VIDEO,KEYS,PAD,QUIT_GAME,RELOAD,FEEDBACK,TUBE,RADIO,ARCADE,MIXER,RECORDS,COAST,ADVANCED,PERFORMANCE,DETAIL,RESCUE,LENS,TIME_TRIAL,WHEEL_LAB,WHEEL_COMPARE};
 static const int widths[]={1280,1600,1920,2560,3200,3840,2560,3440,3840,3840,5120};
@@ -63,7 +65,7 @@ static int activeReflection;
 
 
 static const ORSettings defaults={5,10,10,1,4,0,14,
- {SDL_SCANCODE_LEFT,SDL_SCANCODE_RIGHT,SDL_SCANCODE_UP,SDL_SCANCODE_DOWN,SDL_SCANCODE_C,SDL_SCANCODE_RETURN,SDL_SCANCODE_Z,SDL_SCANCODE_X,SDL_SCANCODE_V},
+ {SDL_SCANCODE_LEFT,SDL_SCANCODE_RIGHT,SDL_SCANCODE_UP,SDL_SCANCODE_DOWN,SDL_SCANCODE_C,SDL_SCANCODE_RETURN,SDL_SCANCODE_Z,SDL_SCANCODE_X,SDL_SCANCODE_V,SDL_SCANCODE_T,SDL_SCANCODE_S},
  {32,33,SDL_CONTROLLER_BUTTON_BACK,SDL_CONTROLLER_BUTTON_START,SDL_CONTROLLER_BUTTON_Y,SDL_CONTROLLER_BUTTON_A,SDL_CONTROLLER_BUTTON_DPAD_UP,SDL_CONTROLLER_BUTTON_DPAD_DOWN,
   SDL_CONTROLLER_BUTTON_LEFTSHOULDER,SDL_CONTROLLER_BUTTON_RIGHTSHOULDER},6,7,0,0,10,2, 1,2,0,1,1,100,10,0,100,100,100,{0,0,0,0},0,2,{2,2,2,2,2,1,2,2,2,2,2,2},100,{7,6,9,5,5},{0,0,0,0,0},{0,0,0},{1,6,1},100,1,0,0,{0}};
 static void coastPreset(ORSettings *v,int p){
@@ -98,6 +100,13 @@ static void selectAA(int mode){
 }
 static int page,row,orListen,activeRes,saveError;
 int arcade_free,arcade_level;
+/* Read the game's own operator assignments unless explicitly overridden.
+   The 15-course option is local to solo selection, never linked cabinets. */
+unsigned or2_operator_value(unsigned native,int sound){
+ if(split_id)return native;
+ if(sound)return current.attractAudio?(unsigned)(current.attractAudio==2):native;
+ return current.courses?2u:native;
+}
 static int bootRegion,bootDisplay,bootBoard;
 /* The game only starts its wheel boards while it boots. */
 static int wheelPending(void){return current.wheel&&!bootBoard;}
@@ -125,7 +134,7 @@ static int valid_settings(const ORSettings *o){
     (unsigned)o->aa>1||(unsigned)o->af>4||(unsigned)o->stick>1||(unsigned)o->dead>40)return 0;
  if((unsigned)o->force>10||(unsigned)o->vibration>10||(unsigned)o->shared>1||
     (unsigned)o->crt>5||(unsigned)o->intensity>10)return 0;
- for(int i=0;i<9;i++){
+ for(int i=0;i<OR_KEYS;i++){
    if(o->keys[i]<1||o->keys[i]>=SDL_NUM_SCANCODES||o->keys[i]==SDL_SCANCODE_ESCAPE)return 0;
    for(int j=0;j<i;j++)if(o->keys[j]==o->keys[i])return 0;
  }
@@ -159,6 +168,16 @@ void or2_load(void){
    int ok=fscanf(f,"[OutRun]\nresolution=%d\nbloom=%d\nsun=%d\nfxaa=%d\naf=%d\nstick=%d\ndeadzone=%d\nkeyboard=",
       &o.resolution,&o.bloom,&o.sun,&o.aa,&o.af,&o.stick,&o.dead)==7;
    for(int i=0;i<9;i++)ok&=fscanf(f,"%d",&o.keys[i])==1;
+   /* Existing profiles can already have T or S assigned. Never displace
+      a driving key when adding the two operator switches. */
+   for(int i=OR_TEST;i<OR_KEYS;i++){
+    int key=defaults.keys[i];
+    for(int candidate=SDL_SCANCODE_A;;candidate++){
+     int used=0;for(int j=0;j<i;j++)if(o.keys[j]==key)used=1;
+     if(!used){o.keys[i]=key;break;}
+     key=candidate;
+    }
+   }
    for(int i=0;i<8;i++)ok&=fscanf(f,i?"%d":"\ncontroller=%d",&o.pad[i])==1;
    int songsRead=fscanf(f,"%d%d",&o.pad[PAD_PREV],&o.pad[PAD_NEXT]);
    if(songsRead==1)ok=0;
@@ -187,6 +206,18 @@ void or2_load(void){
    o.voices=o.effects; /* old mixer used the same slider for both */
    char line[160];
    while(fgets(line,sizeof line,f)){
+    if(!strncmp(line,"operator_options=",17)){
+     int courses,audio;
+     if(sscanf(line+17,"%d %d",&courses,&audio)==2&&(unsigned)courses<2&&(unsigned)audio<3){
+       o.courses=courses;o.attractAudio=audio;
+     }
+     continue;
+    }
+    if(!strncmp(line,"operator_keys=",14)){
+     ORSettings candidate=o;
+     if(sscanf(line+14,"%d %d",&candidate.keys[OR_TEST],&candidate.keys[OR_SERVICE])==2&&valid_settings(&candidate))o=candidate;
+     continue;
+    }
     if(!strncmp(line,"ffb_output=",11)){
      size_t digits=strspn(line+11,"0123456789");
      if(digits&&digits<=7&&!line[11+digits+strspn(line+11+digits," \t\r\n")])
@@ -283,6 +314,8 @@ static int commit_settings(void){
  fprintf(f,"advanced=%d %d %d %d\n",draft.advanced[0],draft.advanced[1],draft.advanced[2],draft.advanced[3]);
  fprintf(f,"chrono=%d %d %d\n",draft.chrono[0],draft.chrono[1],draft.chrono[2]);
  fprintf(f,"camera=%d %d %d\n",draft.lens[0],draft.lens[1],draft.lens[2]);
+ fprintf(f,"operator_options=%d %d\n",draft.courses,draft.attractAudio);
+ fprintf(f,"operator_keys=%d %d\n",draft.keys[OR_TEST],draft.keys[OR_SERVICE]);
  fprintf(f,"edge_blur=%d\n",draft.detail[5]);
  fprintf(f,"scene_detail=%d %d %d %d %d\n",draft.detail[0],draft.detail[1],draft.detail[2],draft.detail[3],draft.detail[4]);
  fprintf(f,"drive_audio=%d %d %d %d %d %d\n",draft.voices,draft.haptic[0],draft.haptic[1],draft.haptic[2],draft.haptic[3],draft.haptic[4]);

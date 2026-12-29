@@ -47,6 +47,13 @@ for name,(expected,edits) in json.loads((src/'adapt.json').read_text()).items():
     for start,end,parts in reversed(edits):
         old = ''.join(rows[start:end])
         rows[start:end] = [''.join(piece if isinstance(piece,str) else old[slice(*piece)] for piece in parts)]
+    # Wrap only the three operator reads in this verified SDX revision.
+    if name=='recomp_funcs_0000.c':
+        for pc, sound in {'0805986D':1,'0805988F':0,'080598A6':0}.items():
+            hits=[i for i,line in enumerate(rows) if '/* '+pc+':' in line]
+            if len(hits)!=1:
+                raise ValueError('Missing SDX operator site '+pc)
+            rows[hits[0]]+='    { extern unsigned or2_operator_value(unsigned,int); R_eax=or2_operator_value(R_eax,%d); }\n'%sound
     path.write_text(''.join(rows), encoding='utf-8', newline='\n')
 connect(gen)
 shutil.copyfile(src/'or2_culling.h',gen/'or2_culling.h')
