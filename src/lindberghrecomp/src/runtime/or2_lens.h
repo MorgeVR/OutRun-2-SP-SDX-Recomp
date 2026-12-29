@@ -79,12 +79,12 @@ void or2_lens(CPU *c,int before){
  }
  prevLens=baseLens;
  const float wide=headsetLens(baseLens.fov);
- if(!(v[0]|v[1]|v[2])&&wide<=0){taCamera();stereo_or2_camera((const float*)G2H(lensPtr+0x90));return;}
+ if(!(v[0]|v[1]|v[2])&&wide<=0){taCamera();dlCamera(lensPtr,cut);stereo_or2_camera((const float*)G2H(lensPtr+0x90));return;}
  liveLens.fov*=1+.0175f*v[0]*pace*pace;
  liveLens.angle[2]+=lean*spd*.10f*v[1];
  for(int i=0;i<3;i++)liveLens.angle[i]+=lag[i]*.10f*v[2];
  if(wide>0)liveLens.fov=wide;
  memcpy(stockCamera,G2H(lensPtr),sizeof stockCamera);wasAdjusted=1;
- setLens(liveLens);taCamera();
+ setLens(liveLens);taCamera();dlCamera(lensPtr,cut);
  stereo_or2_camera((const float*)G2H(lensPtr+0x90));
 }
