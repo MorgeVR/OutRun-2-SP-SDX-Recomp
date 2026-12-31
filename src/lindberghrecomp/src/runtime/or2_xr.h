@@ -59,6 +59,31 @@ static struct {
 
 #define VR_LOG(...) fprintf(stderr, "[vr] " __VA_ARGS__)
 
+/* 60 pictures a second only go evenly into a headset at 120: at 72 or 90 some
+ * of them are seen once and some twice, and whatever is near shivers. Asked
+ * for where the runtime lets a game ask. */
+static PFN_xrEnumerateDisplayRefreshRatesFB p_vr_rates;
+static PFN_xrRequestDisplayRefreshRateFB p_vr_rate;
+static int vr_has(PFN_xrGetInstanceProcAddr get, const char *name)
+{
+    PFN_xrEnumerateInstanceExtensionProperties list = NULL; uint32_t n = 0; int found = 0;
+    if (XR_FAILED(get(XR_NULL_HANDLE, "xrEnumerateInstanceExtensionProperties", (PFN_xrVoidFunction *)&list)) || !list) return 0;
+    if (XR_FAILED(list(NULL, 0, &n, NULL)) || !n || n > 512) return 0;
+    XrExtensionProperties *e = (XrExtensionProperties *)calloc(n, sizeof *e);
+    if (!e) return 0;
+    for (uint32_t i = 0; i < n; i++) e[i].type = XR_TYPE_EXTENSION_PROPERTIES;
+    if (XR_SUCCEEDED(list(NULL, n, &n, e))) for (uint32_t i = 0; i < n && !found; i++) found = !strcmp(e[i].extensionName, name);
+    free(e);
+    return found;
+}
+static void vr_ask_rate(XrSession session)
+{
+    float rate[32]; uint32_t n = 0; int even = 0;
+    if (!p_vr_rates || !p_vr_rate || XR_FAILED(p_vr_rates(session, 32, &n, rate))) { fprintf(stderr, "[vr] the headset's rate is its own to choose: 120 Hz suits this game best\n"); return; }
+    fprintf(stderr, "[vr] rates offered:"); for (uint32_t i = 0; i < n; i++) { fprintf(stderr, " %.0f", rate[i]); if (fabsf(rate[i] - 120) < 1) even = 1; }
+    if (even) fprintf(stderr, "; asked for 120: %d\n", (int)p_vr_rate(session, 120)); else fprintf(stderr, "; 120 is not among them, it would suit this game best\n");
+}
+
 static int vr_fail(const char *what, XrResult r);
 #include "or2_vrhands.h"
 
@@ -121,18 +146,23 @@ static int vr_load(void)
     PFN_xrGetInstanceProcAddr get = req.getInstanceProcAddr;
     r = get(XR_NULL_HANDLE, "xrCreateInstance", (PFN_xrVoidFunction *)&p_xrCreateInstance);
     if (XR_FAILED(r)) return vr_fail("xrCreateInstance lookup", r);
-    const char *ext[] = { XR_KHR_OPENGL_ENABLE_EXTENSION_NAME };
+    const char *ext[] = { XR_KHR_OPENGL_ENABLE_EXTENSION_NAME, XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME };
+    const int rates = vr_has(get, ext[1]);
     XrInstanceCreateInfo ci = { XR_TYPE_INSTANCE_CREATE_INFO };
     strcpy(ci.applicationInfo.applicationName, "OutRun 2 SP SDX");
     strcpy(ci.applicationInfo.engineName, "lindberghrecomp");
     ci.applicationInfo.apiVersion = XR_MAKE_VERSION(1, 0, 0);
-    ci.enabledExtensionCount = 1; ci.enabledExtensionNames = ext;
+    ci.enabledExtensionCount = rates ? 2 : 1; ci.enabledExtensionNames = ext;
     r = p_xrCreateInstance(&ci, &vr.instance);
     if (XR_FAILED(r)) return vr_fail(r == XR_ERROR_EXTENSION_NOT_PRESENT ? "xrCreateInstance (this runtime has no OpenGL support)" : "xrCreateInstance", r);
 #define X(f) if (XR_FAILED(r = get(vr.instance, #f, (PFN_xrVoidFunction *)&p_##f))) return vr_fail(#f " lookup", r);
     XR_FUNCS(X)
 #undef X
     vh_load(get);
+    if (rates) {
+        get(vr.instance, "xrEnumerateDisplayRefreshRatesFB", (PFN_xrVoidFunction *)&p_vr_rates);
+        get(vr.instance, "xrRequestDisplayRefreshRateFB", (PFN_xrVoidFunction *)&p_vr_rate);
+    }
     XrInstanceProperties ip = { XR_TYPE_INSTANCE_PROPERTIES };
     if (XR_SUCCEEDED(p_xrGetInstanceProperties(vr.instance, &ip)))
         VR_LOG("%s %u.%u.%u\n", ip.runtimeName, (unsigned)XR_VERSION_MAJOR(ip.runtimeVersion), (unsigned)XR_VERSION_MINOR(ip.runtimeVersion), (unsigned)XR_VERSION_PATCH(ip.runtimeVersion));
@@ -295,7 +325,7 @@ static DWORD WINAPI vr_thread(void *arg)
                 if (s == XR_SESSION_STATE_READY) {
                     XrSessionBeginInfo bi = { XR_TYPE_SESSION_BEGIN_INFO, NULL, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO };
                     XrResult r = p_xrBeginSession(vr.session, &bi);
-                    if (XR_FAILED(r)) vr_fail("xrBeginSession", r); else InterlockedExchange(&vr.running, 1);
+                    if (XR_FAILED(r)) vr_fail("xrBeginSession", r); else { vr_ask_rate(vr.session); InterlockedExchange(&vr.running, 1); }
                 } else if (s == XR_SESSION_STATE_STOPPING) {
                     InterlockedExchange(&vr.running, 0);
                     p_xrEndSession(vr.session);

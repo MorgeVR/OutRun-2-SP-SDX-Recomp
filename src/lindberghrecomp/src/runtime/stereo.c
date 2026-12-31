@@ -499,7 +499,7 @@ static void or2_matrix(int eye, int kind, const float *P, const float *box, floa
     if (kind == EYE_WORLD) {
         or2_frustum(t, P[10], P[14], e);
         mat_mul(e, e, view);
-        mat_mul(e, e, g_or2_level);
+        mat_mul(e, e, g_seat_is_own && g_seat_live ? g_seat_own : g_or2_level);
         if (!lg_stereo_clip_reprojection(P, e, M)) mat_identity(M);
         return;
     }
@@ -2042,6 +2042,8 @@ static int transform_call(CPU *c, HleId id, const char *n)
         if (g_vr_world && !g_replaying && kind == EYE_WORLD && k == K_DRAWELEMENTS && glIsEnabled(GL_VERTEX_PROGRAM_ARB)) limb_watch(P, A32(0), AI32(1), A32(2), A32(3));
         /* behind the car too the people get their hands: the game leaves them off for the headset's wide lens */
         if (g_vr_world && kind == EYE_WORLD) or2_level();
+        g_seat_is_own = g_vr_world && kind == EYE_WORLD && g_seat_live && (k == K_DRAWELEMENTS || k == K_DRAWARRAYS) && glIsEnabled(GL_VERTEX_PROGRAM_ARB) &&
+                        seat_is_own(P, k == K_DRAWARRAYS ? AI32(2) : AI32(1), k == K_DRAWARRAYS ? A32(1) : A32(3), g_tex2d_bound);
         const int car = g_vr_world && (g_seat_live || g_limb_cam_at == g_frame);
         if (g_seat_live && k == K_DRAWARRAYS && kind != EYE_WORLD && AI32(2) <= 6 && glIsEnabled(GL_BLEND)) limb_unshade();
         if (car && kind == EYE_WORLD && k == K_DRAWELEMENTS) {

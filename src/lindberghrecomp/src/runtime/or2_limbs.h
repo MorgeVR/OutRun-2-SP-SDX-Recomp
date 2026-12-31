@@ -1197,6 +1197,31 @@ static void limb_floor_from(const float *A, GLenum mode, int count, GLenum type,
 }
 
 /* ---- with the game's draws ---- */
+static int seat_pose_of(const float *P, float *m)       /* the draw's own space to the camera's, one that bends by its first joint */
+{
+    const float *t = or2_nv_pose;
+    if (!(t[15] > -4 && t[15] < 16) || fabsf(P[0]) < 1e-6f || fabsf(P[5]) < 1e-6f) {
+        /* a bending one's first matrix may be the whole world's */
+        GLint bends = 0;
+        if (!glGetVertexAttribiv || fabsf(P[0]) < 1e-6f || fabsf(P[5]) < 1e-6f) return 0;
+        glGetVertexAttribiv(1, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &bends);
+        if (!bends) return 0;
+    }
+    if (!(fabsf(t[11] + P[10] * t[15] - P[14]) < 0.02f + 2e-5f * fabsf(t[15]))) return 0;
+    for (int i = 0; i < 3; i++) if (!(fabsf(t[8 + i] + P[10] * t[12 + i]) < 0.005f)) return 0;
+    for (int c = 0; c < 4; c++) { m[c * 4] = t[c] / P[0]; m[c * 4 + 1] = t[4 + c] / P[5]; m[c * 4 + 2] = -t[12 + c]; m[c * 4 + 3] = c == 3; }
+    for (int c = 0; c < 3; c++) { const float n = l_dot(m + c * 4, m + c * 4); if (!(fabsf(n - 1) < 0.03f)) return 0; }
+    if (m[12] * m[12] + m[13] * m[13] + m[14] * m[14] > 256 && glGetVertexAttribiv) {
+        const float *b = or2_nv_pose + (28 - 8) * 4; float h[16], r[16];
+        for (int c = 0; c < 4; c++) for (int j = 0; j < 4; j++) h[c * 4 + j] = b[j * 4 + c];
+        if (fabsf(h[15] - 1) > 0.01f) return 0;
+        for (int c = 0; c < 3; c++) { const float n = l_dot(h + c * 4, h + c * 4); if (!(fabsf(n - 1) < 0.05f)) return 0; }
+        mat_mul(r, m, h); memcpy(m, r, sizeof r);
+        /* by the middle of a person rather than her feet's */
+        for (int k = 0; k < 3; k++) m[12 + k] += m[4 + k];
+    }
+    return 1;
+}
 static int limb_space(const float *P, float *A)          /* the draw's own space to the car's; 0: not a plain one */
 {
     const float *t = or2_nv_pose;                       /* c[8]: the whole transform, by rows */

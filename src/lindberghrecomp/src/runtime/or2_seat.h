@@ -68,14 +68,27 @@ static void seat_car(const float pos[3], const int16_t turn[3], float *m)
     m[12] = pos[0]; m[13] = pos[1]; m[14] = pos[2]; m[15] = 1;
 }
 
-/* The car as it is drawn, camera space, from its shadow's own transform. The
- * place in memory can be a step ahead of the picture - a metre and more at
- * speed - and leaves out how the body leans. What lies between the two, in
- * the car's axes, hardly changes from one picture to the next: the last
- * picture's is put on top of this one's. */
-static float g_seat_fix[16] = { 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1 };
-static float g_seat_raw[16];            /* this picture's, from memory */
-static unsigned g_seat_raw_frame = ~0u;
+static int g_seat_again;                /* a picture drawn once more: the car stays where it was drawn, not where it has got to */
+/* Where the car's body is. Its place in memory runs along the road; the body
+ * itself bobs up to a centimetre and leans a degree or more on top of that,
+ * other than the picture before. A seat that takes the lean from the last
+ * picture shakes against the cabin, and one that takes it whole shakes the
+ * world. So the two are told apart:
+ *   the cabin    each piece of the car goes by the body as it is in this very
+ *                picture, and stands still around the player;
+ *   the world    goes by the place in memory and a lean that follows slowly.
+ * The body in this picture is the matrix the game has made for it, once it
+ * has been found in memory (seat_search), else the first piece of the body
+ * that is drawn, else what the last picture showed. */
+static float g_seat_fix[16] = { 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1 };   /* the lean: from the place in memory to the body, in the car's axes */
+static float g_seat_slow[16] = { 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1 };  /* the same, followed slowly */
+static float g_seat_raw[16];            /* this picture's place, from memory, in camera space */
+static float g_seat_own[16];            /* camera space to the seat's, for the car's own pieces */
+static unsigned g_seat_raw_frame = ~0u, g_seat_told = ~0u - 9, g_seat_used = ~0u;     /* the body was measured in; a piece of the car was drawn in */
+static double g_seat_world[16], g_seat_eye[16];     /* the place in the world, and the camera */
+static uint32_t g_seat_mem;             /* where the body's matrix is in the game's memory; 0: not found */
+static double g_seat_mem_now[16];
+static const float *seat_here;          /* the seat, in the car */
 
 static void seat_unturn(const float *a, float *out)     /* the inverse of a rigid one */
 {
@@ -85,12 +98,127 @@ static void seat_unturn(const float *a, float *out)     /* the inverse of a rigi
     r[15] = 1;
     memcpy(out, r, sizeof r);
 }
+/* The same in doubles: kilometres from the course's start, a float's last bit is half a millimetre. */
+static void seat_dmul(double *out, const double *a, const double *b)
+{
+    double r[16];
+    for (int c = 0; c < 4; c++) for (int k = 0; k < 4; k++) r[c * 4 + k] = a[k] * b[c * 4] + a[4 + k] * b[c * 4 + 1] + a[8 + k] * b[c * 4 + 2] + a[12 + k] * b[c * 4 + 3];
+    memcpy(out, r, sizeof r);
+}
+static void seat_dback(const double *a, double *out)
+{
+    double r[16] = { 0 };
+    for (int c = 0; c < 3; c++) for (int k = 0; k < 3; k++) r[c * 4 + k] = a[k * 4 + c];
+    for (int k = 0; k < 3; k++) r[12 + k] = -(a[k * 4] * a[12] + a[k * 4 + 1] * a[13] + a[k * 4 + 2] * a[14]);
+    r[15] = 1;
+    memcpy(out, r, sizeof r);
+}
+static void seat_square(float *m)       /* rigid again after a blend */
+{
+    float *x = m, *y = m + 4, *z = m + 8, n;
+    n = sqrtf(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]); for (int k = 0; k < 3; k++) z[k] /= n;
+    n = y[0] * z[0] + y[1] * z[1] + y[2] * z[2]; for (int k = 0; k < 3; k++) y[k] -= n * z[k];
+    n = sqrtf(y[0] * y[0] + y[1] * y[1] + y[2] * y[2]); for (int k = 0; k < 3; k++) y[k] /= n;
+    x[0] = y[1] * z[2] - y[2] * z[1]; x[1] = y[2] * z[0] - y[0] * z[2]; x[2] = y[0] * z[1] - y[1] * z[0];
+}
+static int seat_small(const float *f, float far_, float turn)   /* a lean, not something else's place */
+{
+    return fabsf(f[12]) < far_ && fabsf(f[13]) < far_ && fabsf(f[14]) < far_ && f[0] > 1 - turn && f[5] > 1 - turn && f[10] > 1 - turn;
+}
+static void seat_sit(const float *body, float *out)     /* camera space to the seat of a car that is there */
+{
+    float s[16]; memcpy(s, body, sizeof s);
+    for (int r = 0; r < 3; r++) s[12 + r] += s[r] * seat_here[0] + s[4 + r] * seat_here[1] + s[8 + r] * seat_here[2];
+    seat_unturn(s, out);
+}
 
-static void seat_drawn(const float *mv)
+/* ---- finding the body's own matrix ----
+ * While the car moves fast enough for a step's difference to show, what the
+ * picture measured is looked for among all the game keeps; what goes on being
+ * right for forty pictures is it. */
+#define SEAT_FROM 0x8264540u
+#define SEAT_TO   0x830b000u
+static struct { uint32_t at; double now[16]; float off; int good, bad; } g_seat_try[64];
+static int g_seat_tries, g_seat_looks; static unsigned g_seat_look_at, g_seat_wrong;
+static int seat_read(uint32_t at, double *m)
+{
+    for (int k = 0; k < 16; k++) { const float v = rdss(at + 4 * (uint32_t)k); if (!(fabsf(v) < 1e7f)) return 0; m[k] = v; }
+    return 1;
+}
+static float seat_off(const double *m, const double *w)     /* how far m is from w, in metres; 9: not at all */
+{
+    float d = 0;
+    for (int c = 0; c < 3; c++) for (int k = 0; k < 3; k++) { const float e = (float)fabs(m[c * 4 + k] - w[c * 4 + k]); if (!(e < 0.002f)) return 9; if (e > d) d = e; }
+    for (int k = 0; k < 3; k++) { const float e = (float)fabs(m[12 + k] - w[12 + k]); if (!(e < 0.004f)) return 9; if (e > d) d = e; }
+    return d;
+}
+static void seat_search(const double *w, float moved)
+{
+    if (g_seat_mem) {                   /* still right? */
+        if (seat_off(g_seat_mem_now, w) < 9) { g_seat_wrong = 0; return; }
+        if (++g_seat_wrong < 10) return;
+        fprintf(stderr, "[seat] frame %u: the body has left %#x\n", g_frame, (unsigned)g_seat_mem);
+        g_seat_mem = 0; g_seat_wrong = 0; g_seat_tries = 0;
+        return;
+    }
+    if (moved < 0.15f || (fabsf(g_seat_fix[13]) < 0.0015f && fabsf(g_seat_fix[9]) < 0.003f && fabsf(g_seat_fix[1]) < 0.003f)) return;
+    if (!g_seat_tries) {
+        if (g_seat_looks > 40 || g_frame - g_seat_look_at < (g_seat_looks < 10 ? 20u : 300u)) return;
+        g_seat_looks++; g_seat_look_at = g_frame;
+        const float x = (float)w[0], p = (float)w[12];
+        for (uint32_t a = SEAT_FROM; a + 64 <= SEAT_TO && g_seat_tries < 64; a += 4) {
+            const uint32_t at = GVA(a);
+            if (!(fabsf(rdss(at) - x) < 0.002f) || !(fabsf(rdss(at + 48) - p) < 0.004f)) continue;
+            double m[16];
+            if (!seat_read(at, m) || seat_off(m, w) >= 9) continue;
+            memset(&g_seat_try[g_seat_tries], 0, sizeof g_seat_try[0]); g_seat_try[g_seat_tries++].at = at;
+        }
+        if (g_seat_looks == 1 || g_seat_tries) fprintf(stderr, "[seat] frame %u: %d places in memory look like the body\n", g_frame, g_seat_tries);
+        return;
+    }
+    int left = 0, best = -1;
+    for (int i = 0; i < g_seat_tries; i++) {
+        const float d = seat_off(g_seat_try[i].now, w);
+        if (d < 9) { g_seat_try[i].good++; g_seat_try[i].off += d; } else g_seat_try[i].bad++;
+        if (g_seat_try[i].bad > 1) continue;
+        g_seat_try[left] = g_seat_try[i];
+        if (best < 0 || g_seat_try[left].off < g_seat_try[best].off) best = left;
+        left++;
+    }
+    g_seat_tries = left;
+    if (best >= 0 && g_seat_try[best].good >= 40) {
+        g_seat_mem = g_seat_try[best].at; g_seat_tries = 0;
+        memcpy(g_seat_mem_now, g_seat_try[best].now, sizeof g_seat_mem_now);
+        fprintf(stderr, "[seat] frame %u: the body is at %#x, %.2f mm off on average\n", g_frame, (unsigned)g_seat_mem, g_seat_try[best].off * 1000 / g_seat_try[best].good);
+    }
+}
+
+/* The body measured in this picture, camera space. */
+static float g_seat_moved;
+static void seat_measure(const float *d)
+{
+    double m[16], back[16], w[16], f[16]; float fix[16];
+    if (g_seat_raw_frame != g_frame || g_seat_told == g_frame) return;
+    for (int i = 0; i < 16; i++) m[i] = g_seat_raw[i];
+    seat_dback(m, back);
+    for (int i = 0; i < 16; i++) m[i] = d[i];
+    seat_dmul(f, back, m);
+    for (int i = 0; i < 16; i++) fix[i] = (float)f[i];
+    if (!seat_small(fix, 0.25f, 0.03f)) return;         /* another car's */
+    g_seat_told = g_frame;
+    seat_dback(g_seat_eye, back); seat_dmul(w, back, m);
+    if (g_seat_mem == 0) memcpy(g_seat_fix, fix, sizeof fix);
+    seat_search(w, g_seat_moved);
+    /* nothing of the car drawn yet: all of it can still go by this */
+    if (g_seat_used != g_frame && g_seat_live) { memcpy(g_seat_pose, d, sizeof g_seat_pose); seat_sit(d, g_seat_own); }
+}
+
+static unsigned g_seat_body = ~0u - 999;    /* a piece of the body was met in */
+static void seat_drawn(const float *mv)     /* the shadow's transform: when no piece of the body tells */
 {
     static int about, sure;             /* its axes may face the other way */
-    float d[16], inv[16];
-    if (g_seat_raw_frame != g_frame) return;
+    float d[16];
+    if (g_seat_raw_frame != g_frame || g_frame - g_seat_body < 60) return;
     for (int c = 0; c < 3; c++) {
         float n = 0; for (int k = 0; k < 3; k++) n += mv[c * 4 + k] * mv[c * 4 + k];
         if (fabsf(n - 1) > 0.02f) return;
@@ -102,40 +230,109 @@ static void seat_drawn(const float *mv)
         if ((same < 0) == about) sure++; else { about = same < 0; sure = 0; }
     }
     if (about) for (int k = 0; k < 3; k++) { d[k] = -d[k]; d[8 + k] = -d[8 + k]; }
-    float far_ = 0; for (int k = 0; k < 3; k++) far_ += (d[12 + k] - g_seat_raw[12 + k]) * (d[12 + k] - g_seat_raw[12 + k]);
-    if (!(far_ < 16)) return;           /* another car's */
-    seat_unturn(g_seat_raw, inv);
-    mat_mul(g_seat_fix, inv, d);
+    seat_measure(d);
 }
 
 /* Camera space to the seat's. 0: not now - the camera is off somewhere on its
  * own, or the car is on its side, where nobody wants to be inside it. */
-static int seat_level(const float *view, const float *seat, const float pos[3], const int16_t turn[3], float *out)
+static int seat_level(const float *view, const float *seat, const float pos[3], const int16_t turn[3], int again, float *out)
 {
-    static unsigned rolled; static int any;
-    float car[16], s[16];
+    static unsigned rolled, last = ~0u - 9; static int any;
+    float car[16], s[16], lean[16]; double raw[16];
     for (int i = 0; i < 3; i++) if (!(fabsf(pos[i]) < 1e7f)) return 0;
     seat_car(pos, turn, car);
     if (car[5] < 0.7f) { rolled = g_frame; any = 1; }
-    mat_mul(s, view, car);
-    memcpy(g_seat_raw, s, sizeof s); g_seat_raw_frame = g_frame;
-    mat_mul(s, s, g_seat_fix);
-    memcpy(g_seat_pose, s, sizeof s);
+    double now[16]; for (int i = 0; i < 16; i++) { now[i] = car[i]; g_seat_eye[i] = view[i]; }
+    if (!again) { const double x = now[12] - g_seat_world[12], y = now[13] - g_seat_world[13], z = now[14] - g_seat_world[14]; g_seat_moved = g_frame - last == 1 ? (float)sqrt(x * x + y * y + z * z) : 0; }
+    memcpy(g_seat_world, now, sizeof now);
+    seat_dmul(raw, g_seat_eye, now);
+    for (int i = 0; i < 16; i++) g_seat_raw[i] = (float)raw[i];
+    g_seat_raw_frame = g_frame; seat_here = seat;
+    if (!again) {
+        for (int i = 0; i < g_seat_tries; i++) if (!seat_read(g_seat_try[i].at, g_seat_try[i].now)) g_seat_try[i].bad += 9;
+        if (g_seat_mem) {
+            double back[16], f[16]; float fix[16];
+            if (seat_read(g_seat_mem, g_seat_mem_now)) {
+                seat_dback(now, back); seat_dmul(f, back, g_seat_mem_now);
+                for (int i = 0; i < 16; i++) fix[i] = (float)f[i];
+                if (seat_small(fix, 0.25f, 0.03f)) memcpy(g_seat_fix, fix, sizeof fix);
+            }
+        }
+        /* a third of a second behind the lean; at once after a gap */
+        const float k = g_frame - last > 30 || !seat_small(g_seat_slow, 0.3f, 0.05f) ? 1 : 0.05f;
+        for (int i = 0; i < 16; i++) g_seat_slow[i] += (g_seat_fix[i] - g_seat_slow[i]) * k;
+        seat_square(g_seat_slow);
+        last = g_frame;
+    }
+    memcpy(lean, g_seat_raw, sizeof lean);
+    mat_mul(s, lean, g_seat_fix); memcpy(g_seat_pose, s, sizeof s);
+    seat_sit(s, g_seat_own);
+    mat_mul(s, lean, g_seat_slow);
     if (any && g_frame - rolled < 60) return 0;
     if (s[12] * s[12] + s[13] * s[13] + s[14] * s[14] > 144) return 0;
-    for (int r = 0; r < 3; r++) s[12 + r] += s[r] * seat[0] + s[4 + r] * seat[1] + s[8 + r] * seat[2];
-    seat_unturn(s, out);
+    seat_sit(s, out);
     return 1;
 }
 
-static int g_seat_again;                /* a picture drawn once more: the car stays where it was drawn, not where it has got to */
+/* ---- the car's own pieces ----
+ * Something drawn is the car's when it keeps its place in it from picture to
+ * picture; what lies along the road goes by. Both eyes use what the first
+ * one found. */
+typedef struct { uint32_t key; float at[3]; unsigned frame; int kept, own, still; float m[16], in[16]; } SeatPiece;     /* m: as last drawn; in: its place in the body, still for so many pictures */
+static float g_seat_true[16]; static unsigned g_seat_true_at = ~0u - 9;    /* the last piece of the body itself */
+static SeatPiece g_seat_piece[256][6];
+static int g_seat_is_own;               /* the piece being drawn */
+static int seat_pose_of(const float *P, float *m);      /* or2_limbs.h: the draw's own space to the camera's */
+static int seat_is_own(const float *P, int count, uint32_t offset, GLuint tex)
+{
+    float m[16], a[3];
+    if (!g_seat_live || g_seat_raw_frame != g_frame || !seat_pose_of(P, m)) return 0;
+    const float *b = g_seat_pose, d[3] = { m[12] - b[12], m[13] - b[13], m[14] - b[14] };
+    for (int k = 0; k < 3; k++) a[k] = d[0] * b[k * 4] + d[1] * b[k * 4 + 1] + d[2] * b[k * 4 + 2];
+    if (!(fabsf(a[0]) < 1.6f && a[1] > -1.2f && a[1] < 2.2f && fabsf(a[2]) < 3.2f)) return 0;
+    const uint32_t key = ((uint32_t)count * 2654435761u) ^ (offset * 40503u) ^ ((uint32_t)tex * 69069u);
+    SeatPiece *row = g_seat_piece[key >> 24], *p = NULL, *old = row;
+    float near_ = 0.10f;
+    for (int i = 0; i < 6; i++) {
+        SeatPiece *q = &row[i];
+        if (g_frame - q->frame > g_frame - old->frame) old = q;
+        if (q->key != key || g_frame - q->frame > 3 || (!g_replaying && q->frame == g_frame && q->kept)) continue;
+        const float far_ = fabsf(q->at[0] - a[0]) + fabsf(q->at[1] - a[1]) + fabsf(q->at[2] - a[2]);
+        if (far_ < near_) { near_ = far_; p = q; }
+    }
+    if (g_replaying || g_seat_again) return p && p->own;
+    if (!p) { p = old; p->key = key; p->kept = 0; p->own = 0; p->still = 0; }
+    else {
+        if (p->kept < 100) p->kept++;
+        if (p->own && p->frame == g_seat_true_at) {     /* where it was in the body, now that both are known */
+            float inv[16], in[16]; int same = 1;
+            seat_unturn(g_seat_true, inv); mat_mul(in, inv, p->m);
+            for (int k = 0; k < 16; k++) if (fabsf(in[k] - p->in[k]) > 0.0008f) same = 0;
+            if (same) p->still++; else { p->still = 0; memcpy(p->in, in, sizeof in); }
+        } else p->still = 0;
+    }
+    memcpy(p->at, a, sizeof a); p->frame = g_frame; memcpy(p->m, m, sizeof m);
+    p->own = p->kept >= 4;
+    if (p->own) {
+        float inv[16], A[16];
+        if (g_seat_used != g_frame && g_seat_told != g_frame && p->still >= 20) {   /* fixed to the body, and drawn before it: as it is, so is the body */
+            seat_unturn(p->in, inv); mat_mul(A, m, inv); seat_measure(A);
+        }
+        if (g_seat_true_at != g_frame) {
+            seat_unturn(g_seat_pose, inv); mat_mul(A, inv, m);
+            if (seat_small(A, 0.04f, 0.002f)) { g_seat_body = g_seat_true_at = g_frame; memcpy(g_seat_true, m, sizeof m); seat_measure(m); }
+        }
+    }
+    if (p->own) g_seat_used = g_frame;
+    return p->own;
+}
 
 static int seat_try(const float *view, float *out)
 {
     static float pos[3]; static int16_t turn[3];
     const uint32_t car = GVA(0x8279da0);
     if (!g_seat_again) for (int i = 0; i < 3; i++) { pos[i] = rdss(car + 24 + 4 * i); turn[i] = (int16_t)rd16(car + 48 + 2 * i); }
-    int ok = seat_level(view, seat_now(), pos, turn, out);
+    int ok = seat_level(view, seat_now(), pos, turn, g_seat_again, out);
     static int told;
     if (ok && !told) { told = 1; fprintf(stderr, "[seat] frame %u: car %u at %.2f %.2f %.2f from the camera\n", g_frame, rd32(GVA(0x8304048)), g_seat_pose[12], g_seat_pose[13], g_seat_pose[14]); }
     return ok;
