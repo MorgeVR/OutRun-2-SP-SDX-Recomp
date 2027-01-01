@@ -6,6 +6,10 @@
 
 Bring the thrill of two linked arcade cabinets to one screen. Race a friend in **4K split-screen**, chase your fastest run in **Time Attack Deluxe**, or take the long way round with **Custom Radio**.
 
+*“This is definitely a master class in how to recompile an arcade game for a modern audience.”*
+
+**Video Game Esoterica** · [7:36](https://www.youtube.com/watch?v=WJN3PWs8paY&t=456s) · January 1, 2027 · [Watch the full review on YouTube](https://www.youtube.com/watch?v=WJN3PWs8paY)
+
 **[Download RC4 for Windows x64](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp/releases/download/v0.8.0-rc4/SDX-Portable-win64-0.8.0-rc4.zip)** · [Quick start](#start-a-race) · [Release notes and checksums](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp/releases/tag/v0.8.0-rc4) · [Setup guide](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp/blob/main/README.md) · [Build from source](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp/blob/main/BUILD.md)
 
 </div>
