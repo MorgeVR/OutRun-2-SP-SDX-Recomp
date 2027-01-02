@@ -1,3 +1,10 @@
+> ## 🥽 Looking for the VR version?
+> This fork by **MorgeVR** adds VR, either from your PC or directly on a Quest 3.
+>
+> **[Download it here](https://github.com/MorgeVR/OutRun-2-SP-SDX-Recomp/releases)** · [Code](https://github.com/MorgeVR/OutRun-2-SP-SDX-Recomp/tree/vr-headset)
+>
+> Everything below is the original project's page.
+
 <div align="center">
 
 # OutRun 2 SP SDX Recomp
