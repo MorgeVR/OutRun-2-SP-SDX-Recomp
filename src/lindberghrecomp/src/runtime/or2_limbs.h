@@ -731,7 +731,7 @@ static void limb_hand(const struct LimbCut *cut, const float *A, const float *wr
     limb_loft(r, n, 8, 0, INK_SKIN, NULL, NULL, -1, 2);
     /* the ball of the thumb */
     n = 0;
-    float T[3]; for (int i = 0; i < 3; i++) T[i] = 0.70f * F[i] + 0.66f * U[i] + (0.20f + 0.35f * grip) * P[i]; l_unit(T);
+    float T[3]; for (int i = 0; i < 3; i++) T[i] = (0.80f - 0.05f * grip) * F[i] + (0.56f - 0.30f * grip) * U[i] + (0.20f + 0.50f * grip) * P[i]; l_unit(T);
     float side_[3], back[3]; l_cross(side_, T, P); l_unit(side_); l_cross(back, side_, T); l_unit(back);
     for (int i = 0; i < 3; i++) {
         static const float f_[] = { -0.010f, 0.020f, 0.054f }, g_[] = { 0.55f, 1.05f, 0.60f };
@@ -746,19 +746,20 @@ static void limb_hand(const struct LimbCut *cut, const float *A, const float *wr
         l_off(Q, T); l_unit(Q); l_cross(hinge, Q, T); l_unit(hinge);
         /* its back is T x hinge: must be away from Q */
         l_cross(a, T, hinge); if (l_dot(a, Q) > 0) for (int i = 0; i < 3; i++) hinge[i] = -hinge[i];
-        const float bone[3] = { 0.020f * big, 0.026f * big, 0.022f * big }, bend[3] = { 0.05f + 0.15f * grip, 0.18f + 0.45f * grip, 0.15f + 0.45f * grip };
+        const float bone[3] = { 0.018f * big, 0.023f * big, 0.017f * big }, bend[3] = { 0.05f + 0.25f * grip, 0.18f + 0.60f * grip, 0.15f + 0.55f * grip };
         limb_finger(base, T, hinge, bone, bend, 0.0098f * big, nails);
     }
     float hinge[3]; l_cross(hinge, P, F); l_unit(hinge); l_cross(a, F, hinge); if (l_dot(a, P) > 0) for (int i = 0; i < 3; i++) hinge[i] = -hinge[i];
+    /* four fingers closed side by side, as one: no gaps to see through, a groove between each two */
+    const float curl = 0.16f, bend[3] = { curl + 1.02f * grip, curl * 1.3f + 1.20f * grip, curl + 0.70f * grip };
     for (int k = 0; k < 4; k++) {
-        static const float x_[] = { 0.0295f, 0.0105f, -0.0090f, -0.0270f }, y_[] = { 0.082f, 0.087f, 0.083f, 0.073f }, len[] = { 1.0f, 1.10f, 1.02f, 0.80f }, fat[] = { 1.0f, 1.03f, 0.98f, 0.85f };
-        const float bone[3] = { 0.040f * big * len[k], 0.025f * big * len[k], 0.019f * big * len[k] };
-        const float loose = 0.10f + 0.05f * k, bend[3] = { loose + 1.05f * grip, loose * 1.5f + 1.35f * grip, loose + 0.75f * grip };
+        static const float x_[] = { 0.0285f, 0.0095f, -0.0095f, -0.0275f }, len[] = { 0.95f, 1.03f, 0.98f, 0.84f }, fat[] = { 1.0f, 1.04f, 1.0f, 0.92f };
+        const float bone[3] = { 0.038f * big * len[k], 0.025f * big * len[k], 0.018f * big * len[k] };
         float p[3], d[3];
-        l_at(p, wrist, y_[k] * big, F); l_at(p, p, x_[k] * big + 0.003f * big, U); l_at(p, p, bow * sinf(y_[k] / 0.088f * 2.6f), K);
-        for (int i = 0; i < 3; i++) d[i] = F[i] + (1 - grip) * 1.6f * x_[k] * U[i];
+        l_at(p, wrist, 0.080f * big, F); l_at(p, p, x_[k] * big + 0.003f * big, U); l_at(p, p, bow * sinf(0.080f / 0.088f * 2.6f) - 0.001f * big, K);
+        for (int i = 0; i < 3; i++) d[i] = F[i] + (1 - grip) * 0.3f * x_[k] * U[i];
         l_unit(d); float h[3]; memcpy(h, hinge, 12); l_off(h, d); l_unit(h);
-        limb_finger(p, d, h, bone, bend, 0.0088f * big * fat[k], nails);
+        limb_finger(p, d, h, bone, bend, 0.0102f * big * fat[k], nails);
     }
 }
 
@@ -1028,7 +1029,7 @@ static void limb_pose_hand(const Limb *l)
          * as far as that goes, fingers round the front of it */
         float P[3], T[3], lean; l_cross(T, N, R); lean = l_dot(ax, T); if (lean > 0.5f) lean = 0.5f; if (lean < -0.5f) lean = -0.5f;
         const float in = l_dot(ax, R) > 0.3f ? 0.3f : l_dot(ax, R) < -0.45f ? -0.45f : l_dot(ax, R);
-        for (int i = 0; i < 3; i++) { F2[i] = -N[i] + 0.8f * in * R[i] + 0.7f * lean * T[i]; P[i] = -R[i] - 0.25f * N[i]; }
+        for (int i = 0; i < 3; i++) { F2[i] = -0.55f * N[i] + 0.45f * in * R[i] + 0.4f * lean * T[i] + 0.65f * ax[i];      /* much as the arm goes: no kink at the wrist */ P[i] = -R[i] - 0.25f * N[i]; }
         l_unit(F2); l_off(P, F2); l_unit(P);
         for (int i = 0; i < 3; i++) K2[i] = -P[i];
         l_at(W2, C, -hold, P); l_at(W2, W2, -0.066f * big, F2);
@@ -1287,7 +1288,8 @@ static void limb_after(void)
     if (l->role == LIMB_HAND) limb_pose_hand(l); else limb_pose_legs(l);
     if (!g_nli) return;
 #ifdef OR2_ES_TEST
-    if (getenv("LIMBDUMP") && g_frame == 100) { char n[64]; snprintf(n, sizeof n, "/tmp/limb_%d_%d.bin", l->role * 10 + l->person, l->side); FILE *f = fopen(n, "wb"); fwrite(&g_nlv, 4, 1, f); fwrite(&g_nli, 4, 1, f); fwrite(g_lv, sizeof *g_lv, g_nlv, f); fwrite(g_li, 2, g_nli, f); fclose(f); }
+    if (getenv("LIMBDUMP") && g_frame == 100) { char n[64]; snprintf(n, sizeof n, "/tmp/limb_%d_%d.bin", l->role * 10 + l->person, l->side); FILE *f = fopen(n, "wb"); fwrite(&g_nlv, 4, 1, f); fwrite(&g_nli, 4, 1, f); fwrite(g_lv, sizeof *g_lv, g_nlv, f); fwrite(g_li, 2, g_nli, f); fclose(f);
+        if (g_limb_wheel_of) { const Limb *w = g_limb_wheel_of; f = fopen("/tmp/limb_wheel.bin", "wb"); int nv = w->nv, ni = w->nt * 3; fwrite(&nv, 4, 1, f); fwrite(&ni, 4, 1, f); for (int i = 0; i < nv; i++) { float o[8] = { 0 }; l_point(o, w->A, w->v[i]); o[3] = 0.3f; o[4] = 0.8f; o[6] = -1; o[7] = 5; fwrite(o, 32, 1, f); } for (int i = 0; i < w->nt; i++) for (int k = 0; k < 3; k++) { unsigned short q = (unsigned short)w->t[i][k]; fwrite(&q, 2, 1, f); } fclose(f); } }
 #endif
     LimbArr a[16]; const int numbered = limb_arrays(a);
     if (!a[0].on || a[0].size < 3 || !a[8].on || a[8].size < 2) {
