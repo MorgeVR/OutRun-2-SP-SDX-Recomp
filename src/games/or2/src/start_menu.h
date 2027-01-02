@@ -1,4 +1,4 @@
-/* OutRun 2 SP launch screen. Render in 1280x720 logical coordinates at 3x. */
+/* OutRun 2 SP SDX launch screen. Render in 1280x720 logical coordinates at 3x. */
 #include "../../../lindberghrecomp/src/runtime/or2_vr_version.h"
 #include <math.h>
 #include "../../../wheel_input.h"
@@ -198,7 +198,7 @@ static void draw(HDC d){
  if(sub==STANDINGS)results(d);
  else{
    label(d,82,33,19,0,ICE,L"S E G A    /    A R C A D E     •     S D X");
-   const wchar_t *h=sub==START?L"OutRun 2 SP":sub==SPLIT?L"Split Screen":sub==PROFILES?L"Driver Profiles":L"Driver name";
+   const wchar_t *h=sub==START?L"OutRun 2 SP SDX":sub==SPLIT?L"Split Screen":sub==PROFILES?L"Driver Profiles":L"Driver name";
    label(d,79,63,69,1,PINK,h);label(d,75,57,69,1,WHITE,h);
    if(sub==PROFILES||sub==EDIT_NAME)badgeCard(d);
    if(sub==EDIT_NAME)editCard(d);
@@ -355,7 +355,7 @@ static int menu(void){
  int monitor=getenv("OR2_SCREEN")?atoi(getenv("OR2_SCREEN")):0;
  if(monitor<0||monitor>=SDL_GetNumVideoDisplays())monitor=0;
  int center=SDL_WINDOWPOS_CENTERED_DISPLAY(monitor);
- SDL_Window *w=SDL_CreateWindow("OutRun 2 SP",center,center,1280,720,probe?SDL_WINDOW_HIDDEN:SDL_WINDOW_FULLSCREEN_DESKTOP);
+ SDL_Window *w=SDL_CreateWindow("OutRun 2 SP SDX",center,center,1280,720,probe?SDL_WINDOW_HIDDEN:SDL_WINDOW_FULLSCREEN_DESKTOP);
  if(!w)return -2;
 
  SDL_Renderer *renderer=SDL_CreateRenderer(w,-1,0);if(!renderer)return -2;

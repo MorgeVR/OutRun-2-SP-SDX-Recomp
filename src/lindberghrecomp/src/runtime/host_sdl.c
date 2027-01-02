@@ -1500,7 +1500,7 @@ int host_window_open(const char *title)
         splitX=area.x+(split_vertical?(split_id-1)*dw:0);
         splitY=area.y+(split_vertical?0:(split_id-1)*dh);
         win_flags=(win_flags&~SDL_WINDOW_RESIZABLE)|SDL_WINDOW_BORDERLESS;
-        title=split_id==1?"OutRun 2 SP | Versus P1":"OutRun 2 SP | Versus P2";
+        title=split_id==1?"OutRun 2 SP SDX | Versus P1":"OutRun 2 SP SDX | Versus P2";
     }else if(!hidden){
         SDL_DisplayMode dm={0};
         if(SDL_GetDesktopDisplayMode(monitor,&dm)==0){

@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include <wchar.h>
 static int probe;
-static const wchar_t *title=L"OutRun 2 SP";
+static const wchar_t *title=L"OutRun 2 SP SDX";
 static int warn(const wchar_t *s){
  if(!probe)MessageBoxW(NULL,s,title,MB_ICONWARNING|MB_OK);
  return 1;
@@ -113,7 +113,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE prev,LPWSTR args,int show){
    CloseHandle(pi.hProcess);return (int)code;
  }
  HANDLE guard=CreateMutexW(NULL,FALSE,L"Local\\OR2SP_SplitScreen_Guard");
- if(!guard||GetLastError()==ERROR_ALREADY_EXISTS)return warn(L"OutRun 2 SP körs redan.");
+ if(!guard||GetLastError()==ERROR_ALREADY_EXISTS)return warn(L"OutRun 2 SP SDX körs redan.");
  if(!loadGarage(0))return warn(L"Kunde inte öppna profilmappen.");
  SetEnvironmentVariableW(L"OR2_LAUNCHED",L"1");
  displayLoad();
