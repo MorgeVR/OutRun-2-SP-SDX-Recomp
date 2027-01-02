@@ -156,27 +156,28 @@ static void seat_place(SeatPiece *p)
 }
 
 /* The shell: of the pieces that share one place, those with the most to draw.
- * One of them, the largest, is followed from then on. */
-static uint32_t g_seat_shell; static float g_seat_rest[16];      /* its key; its own axes, in the car's */
+ * One of them, the largest, is followed from then on. Its axes are the car's,
+ * wherever that stands: at a start it is a metre and a half turn off raw. */
+static uint32_t g_seat_shell;           /* its key */
 static float g_seat_now[16]; static unsigned g_seat_now_at = ~0u;       /* this picture's shell, as soon as one of its parts tells: raw's axes to its own */
-static const SeatPiece *seat_find_shell(int fresh)
+static const SeatPiece *seat_find_shell(int anew)
 {
     const SeatPiece *best = NULL; long most = 0;
-    if (!fresh && g_seat_shell) for (int i = 0; i < g_seat_nseen; i++) {
+    if (!anew && g_seat_shell) for (int i = 0; i < g_seat_nseen; i++) {
         const SeatPiece *p = g_seat_seen[i];
         if (p->key == g_seat_shell && p->kept && (!best || p->kept > best->kept)) best = p;
     }
     if (best) return best;
     for (int i = 0; i < g_seat_nseen; i++) {
         const SeatPiece *p = g_seat_seen[i]; long sum = 0; const SeatPiece *big = p;
+        if (p->blend || (!anew && seat_apart(p->R, g_seat_body) > 0.1f)) continue;
         for (int j = 0; j < g_seat_nseen; j++) { const SeatPiece *q = g_seat_seen[j]; if (seat_apart(p->R, q->R) < 0.0002f) { sum += q->count; if (q->count > big->count) big = q; } }
         if (seat_small(p->R, 0.15f, 0.03f)) sum *= 10;      /* the shell's middle is the car's; a head is up where heads are */
+        if (fabsf(p->R[13]) > 0.4f) sum /= 4;
         if (sum > most) { most = sum; best = big; }
     }
     if (most < 1500) return NULL;       /* not all of the car is drawn */
     g_seat_shell = best->key;
-    if (seat_small(best->R, 0.15f, 0.03f)) memcpy(g_seat_rest, seat_same, sizeof seat_same);
-    else { float inv[16]; seat_unturn(g_seat_body, inv); mat_mul(g_seat_rest, inv, best->R); seat_square(g_seat_rest); }
     return best;
 }
 
@@ -211,9 +212,9 @@ static void seat_settle(int fresh)
 {
     static float was[16]; static int still, over, known, absent;
     if (fresh) { memcpy(g_seat_body, seat_same, sizeof seat_same); memcpy(g_seat_slow, seat_same, sizeof seat_same); g_seat_tumble = 0; known = 0; g_seat_shell = 0; absent = 0; }
-    const SeatPiece *shell = seat_find_shell(fresh || absent > 10);
+    const SeatPiece *shell = seat_find_shell(fresh || known < 60 || absent > 10);
     float inv[16];
-    if (shell) { absent = 0; seat_unturn(g_seat_rest, inv); mat_mul(g_seat_body, shell->R, inv); seat_square(g_seat_body); }
+    if (shell) { absent = 0; memcpy(g_seat_body, shell->R, sizeof g_seat_body); }
     else { absent++; if (g_seat_nseen) g_seat_sum.lost++; }
     seat_unturn(g_seat_body, inv);
     for (int i = 0; i < g_seat_nseen; i++) {
@@ -235,7 +236,8 @@ static void seat_settle(int fresh)
         memset(g_seat_piece, 0, sizeof g_seat_piece); memcpy(g_seat_body, seat_same, sizeof seat_same); memcpy(g_seat_slow, seat_same, sizeof seat_same); g_seat_tumble = over = still = known = 0; g_seat_shell = 0;
     }
     { const float q = seat_apart(g_seat_body, g_seat_slow), o = seat_gap(g_seat_body, seat_same); if (q > g_seat_sum.quiver) g_seat_sum.quiver = q; if (o > g_seat_sum.off) g_seat_sum.off = o; }
-    if (!g_seat_tumble) { for (int i = 0; i < 16; i++) g_seat_slow[i] += (g_seat_body[i] - g_seat_slow[i]) * 0.04f; seat_square(g_seat_slow); }
+    if (known < 60 && seat_apart(g_seat_body, g_seat_slow) > 0.05f) memcpy(g_seat_slow, g_seat_body, sizeof g_seat_slow);      /* still being put in its place: the player with it */
+    else if (!g_seat_tumble) { for (int i = 0; i < 16; i++) g_seat_slow[i] += (g_seat_body[i] - g_seat_slow[i]) * 0.04f; seat_square(g_seat_slow); }
     {   /* gone over? outside, until it has stood upright for a while */
         const float *B = g_seat_body, far_ = seat_gap(B, seat_same);
         const int home = B[5] > 0.985f && B[0] > 0.95f && far_ < 0.25f;
@@ -279,7 +281,7 @@ static int seat_is_own(const float *P, int count, uint32_t offset, GLuint tex)
         p = old; memset(p, 0, sizeof *p); p->key = key;
         if (g_seat_now_at == g_frame) {         /* new, but on the shell to a hair: a display of the car's that is longer or shorter than it was */
             float rel[16]; mat_mul(rel, g_seat_now, R);
-            if (seat_apart(rel, g_seat_rest) < 0.002f) { p->kept = 4; memcpy(p->was, g_seat_rest, sizeof p->was); }
+            if (seat_apart(rel, seat_same) < 0.002f) { p->kept = 4; memcpy(p->was, seat_same, sizeof p->was); }
         }
     }
     else if (p->kept < 1000) p->kept++;

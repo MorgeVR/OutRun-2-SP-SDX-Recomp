@@ -1012,7 +1012,7 @@ static void limb_pose_hand(const Limb *l)
          * as far as that goes, fingers round the front of it */
         float P[3], T[3], lean; l_cross(T, N, R); lean = l_dot(ax, T); if (lean > 0.5f) lean = 0.5f; if (lean < -0.5f) lean = -0.5f;
         const float in = l_dot(ax, R) > 0.3f ? 0.3f : l_dot(ax, R) < -0.45f ? -0.45f : l_dot(ax, R);
-        for (int i = 0; i < 3; i++) { F2[i] = -0.55f * N[i] + 0.45f * in * R[i] + 0.4f * lean * T[i] + 0.65f * ax[i];      /* much as the arm goes: no kink at the wrist */ P[i] = -R[i] - 0.25f * N[i]; }
+        for (int i = 0; i < 3; i++) { F2[i] = -0.55f * N[i] + 0.45f * in * R[i] + 0.4f * lean * T[i] + 0.65f * ax[i];      /* much as the arm goes: no kink at the wrist */ P[i] = -R[i] - 0.55f * N[i]; }
         l_unit(F2); l_off(P, F2); l_unit(P);
         for (int i = 0; i < 3; i++) K2[i] = -P[i];
         l_at(W2, C, -hold, P); l_at(W2, W2, -0.066f * big, F2);
