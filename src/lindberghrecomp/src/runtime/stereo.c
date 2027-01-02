@@ -423,6 +423,11 @@ static void mat_mul(float *out, const float *a, const float *b);
 #include "or2_xr.h"
 
 #include "or2_seat.h"
+static void seat_head(float *out)        /* the left eye's pose, and when it was to be seen */
+{
+    memcpy(out, &vr.view[0].pose, 7 * sizeof *out);
+    out[7] = (float)((vr.next / 1000) % 1000000000) * 1e-3f; out[8] = (float)vr.period * 1e-6f;
+}
 static void limb_turn(void);
 static int limb_head_off(void);
 
@@ -536,7 +541,6 @@ static void or2_matrix(int eye, int kind, const float *P, const float *box, floa
     mat_mul(M, e, S);
 }
 
-static void seat_mend(const SeatLate *l, const float *T) { (void)l; (void)T; }     /* a headset build's: here each eye is drawn on its own */
 
 /* The host's side: the race camera each frame it is used, its usual lens,
  * and whether the headset is showing the world. */

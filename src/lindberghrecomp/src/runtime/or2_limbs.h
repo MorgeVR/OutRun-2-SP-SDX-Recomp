@@ -660,27 +660,6 @@ static void limb_ring(LimbRing *r, const float *c, const float *u, const float *
     memcpy(r->c, c, 12); memcpy(r->u, u, 12); memcpy(r->w, w, 12); r->a = a; r->b = b; r->square = square;
 }
 
-/* A finger: bones of these lengths from p along d, each bent by its angle about
- * `hinge`, towards the palm. */
-static void limb_finger(const float *p, const float *d, const float *hinge, const float bone[3], const float bend[3], float fat, int nail)
-{
-    LimbRing r[5]; int n = 0;
-    float at[3], dir[3], up[3], q[3]; memcpy(at, p, 12); memcpy(dir, d, 12);
-    (void)nail;
-    l_cross(up, dir, hinge); l_unit(up);            /* the back of the finger */
-    for (int b = 0; b < 3; b++) {
-        const float cs = cosf(bend[b]), sn = sinf(bend[b]); float nd[3], nu[3], mu[3];
-        for (int j = 0; j < 3; j++) { nd[j] = cs * dir[j] - sn * up[j]; nu[j] = cs * up[j] + sn * dir[j]; mu[j] = up[j] + nu[j]; }
-        l_unit(mu);
-        const float f = fat * (1.18f - 0.10f * b);
-        limb_ring(&r[n++], at, hinge, mu, f, f, 2);
-        memcpy(dir, nd, 12); memcpy(up, nu, 12);
-        l_at(at, at, bone[b], dir);
-    }
-    l_at(q, at, 0, dir); limb_ring(&r[n++], q, hinge, up, fat * 0.72f, fat * 0.66f, 2);
-    limb_loft(r, n, 5, 0, INK_SKIN, NULL, NULL, -1, 2);
-}
-
 /* cut: where the forearm stops. F: the way the hand points; K: out of its
  * back; both square. side: 1 a right hand. big: 1 a man's. grip: how closed. */
 static void limb_hand(const struct LimbCut *cut, const float *A, const float *wrist, const float *F, const float *K, int side, float big, float grip, int nails, int cuff, int strip)
@@ -720,47 +699,51 @@ static void limb_hand(const struct LimbCut *cut, const float *A, const float *wr
         l_at(p, c, -0.015f, ax); limb_ring(&s[3], p, U0, K0, wa * 0.9f, wb * 0.9f, 2);
         limb_loft(s, 4, 12, 0, INK_CUFF, cut, A, -1, 0);
     }
-    /* the palm, bowed a little when it holds something */
-    const float L = 0.088f * big, wide = 0.041f * big, thick = 0.0135f * big, bow = grip * 0.010f;
+    /* As OutRun 2006's own: a smooth back of a hand that runs into the fingers,
+     * all four of them one tapering piece that bends round what it holds, and a
+     * thumb. Few corners, no joints. */
+    const float knuckle = 0.080f * big, bow = grip * 0.008f;
+    float hinge[3]; l_cross(hinge, P, F); l_unit(hinge); l_cross(a, F, hinge); if (l_dot(a, P) > 0) for (int i = 0; i < 3; i++) hinge[i] = -hinge[i];
     n = 0;
-    static const float at_[] = { 0, 0.34f, 0.92f, 1.05f }, w_[] = { 0, 0.97f, 1.02f, 0.86f }, t_[] = { 0, 1.28f, 0.98f, 0.55f };
+    static const float at_[] = { 0, 0.30f, 0.66f, 1 }, w_[] = { 0, 0.0340f, 0.0400f, 0.0390f }, t_[] = { 0, 0.0185f, 0.0165f, 0.0135f };
     for (int i = 0; i < 4; i++) {
-        l_at(q, wrist, at_[i] * L, F); l_at(q, q, bow * sinf(at_[i] * 2.6f), K); l_at(q, q, i ? 0.003f * big : 0, U);
-        limb_ring(&r[n++], q, U, K, i ? wide * w_[i] : wa, i ? thick * t_[i] : wb, i ? 2.6f : 2.1f);
+        l_at(q, wrist, at_[i] * knuckle, F); l_at(q, q, bow * sinf(at_[i] * 2.4f), K); l_at(q, q, i ? 0.003f * big : 0, U);
+        limb_ring(&r[n++], q, U, K, i ? w_[i] * big : wa, i ? t_[i] * big : wb, i ? 2.3f : 2.1f);
+    }
+    {
+        static const float bone[] = { 0.030f, 0.024f, 0.019f, 0.014f }, fw[] = { 0.0362f, 0.0310f, 0.0245f, 0.0150f }, ft[] = { 0.0118f, 0.0102f, 0.0088f, 0.0055f };
+        const float bend[] = { 0.10f + 0.50f * grip, 0.12f + 0.78f * grip, 0.10f + 0.78f * grip, 0.06f + 0.50f * grip };
+        float dir[3], up[3]; memcpy(dir, F, 12); memcpy(up, K, 12);
+        for (int b = 0; b < 4; b++) {
+            const float cs = cosf(bend[b]), sn = sinf(bend[b]); float nd[3], nu[3], mu[3];
+            for (int i = 0; i < 3; i++) { nd[i] = cs * dir[i] - sn * up[i]; nu[i] = cs * up[i] + sn * dir[i]; }
+            memcpy(dir, nd, 12); memcpy(up, nu, 12);
+            l_at(q, q, bone[b] * big, dir);
+            const float half = b < 3 ? bend[b + 1] / 2 : 0;        /* square to the bend, not to either bone */
+            for (int i = 0; i < 3; i++) mu[i] = cosf(half) * up[i] + sinf(half) * dir[i];
+            limb_ring(&r[n++], q, U, mu, fw[b] * big, ft[b] * big, 2.3f);
+        }
     }
     limb_loft(r, n, 8, 0, INK_SKIN, NULL, NULL, -1, 2);
-    /* the ball of the thumb */
-    n = 0;
-    float T[3]; for (int i = 0; i < 3; i++) T[i] = (0.80f - 0.05f * grip) * F[i] + (0.56f - 0.30f * grip) * U[i] + (0.20f + 0.50f * grip) * P[i]; l_unit(T);
-    float side_[3], back[3]; l_cross(side_, T, P); l_unit(side_); l_cross(back, side_, T); l_unit(back);
-    for (int i = 0; i < 3; i++) {
-        static const float f_[] = { -0.010f, 0.020f, 0.054f }, g_[] = { 0.55f, 1.05f, 0.60f };
-        l_at(q, wrist, 0.016f * big, F); l_at(q, q, 0.013f * big, U); l_at(q, q, 0.004f * big, P); l_at(q, q, f_[i] * big, T);
-        limb_ring(&r[n++], q, side_, back, 0.0165f * big * g_[i], 0.0150f * big * g_[i], 2);
-    }
-    limb_loft(r, n, 5, 0, INK_SKIN, NULL, NULL, -1, 3);
+    /* the thumb: out of the side of the hand, broad there, in one sweep to its tip */
     {
-        float base[3], hinge[3], Q[3];
-        l_at(base, q, -0.010f * big, T);
-        for (int i = 0; i < 3; i++) Q[i] = P[i] * 0.55f - U[i] * 0.55f + F[i] * 0.2f;        /* the way it closes */
-        l_off(Q, T); l_unit(Q); l_cross(hinge, Q, T); l_unit(hinge);
-        /* its back is T x hinge: must be away from Q */
-        l_cross(a, T, hinge); if (l_dot(a, Q) > 0) for (int i = 0; i < 3; i++) hinge[i] = -hinge[i];
-        const float bone[3] = { 0.018f * big, 0.023f * big, 0.017f * big }, bend[3] = { 0.05f + 0.25f * grip, 0.18f + 0.60f * grip, 0.15f + 0.55f * grip };
-        limb_finger(base, T, hinge, bone, bend, 0.0098f * big, nails);
+        float T[3], back[3], side_[3];
+        for (int i = 0; i < 3; i++) T[i] = (0.72f - 0.10f * grip) * F[i] + (0.62f - 0.30f * grip) * U[i] + (0.16f + 0.50f * grip) * P[i];
+        l_unit(T); l_cross(side_, T, P); l_unit(side_); l_cross(back, side_, T); l_unit(back);
+        if (l_dot(back, P) > 0) for (int i = 0; i < 3; i++) back[i] = -back[i];
+        static const float step_[] = { 0, 0.026f, 0.024f, 0.022f, 0.015f }, tw[] = { 0.0190f, 0.0180f, 0.0135f, 0.0115f, 0.0065f }, tt[] = { 0.0140f, 0.0140f, 0.0115f, 0.0095f, 0.0050f };
+        l_at(q, wrist, 0.010f * big, F); l_at(q, q, 0.014f * big, U); l_at(q, q, 0.003f * big, P);
+        n = 0;
+        float Q[3]; for (int i = 0; i < 3; i++) Q[i] = F[i] * 0.75f + P[i] * 0.25f - U[i] * 0.10f;      /* it turns to go along with the fingers */
+        for (int i = 0; i < 5; i++) {
+            l_at(q, q, step_[i] * big, T);
+            limb_ring(&r[n++], q, side_, back, tw[i] * big, tt[i] * big, 2.2f);
+            for (int k = 0; k < 3; k++) T[k] += Q[k] * (i ? 0.16f + 0.12f * grip : 0);
+            l_unit(T); l_off(side_, T); l_unit(side_); l_off(back, T); l_unit(back);
+        }
+        limb_loft(r, n, 6, 0, INK_SKIN, NULL, NULL, -1, 3);
     }
-    float hinge[3]; l_cross(hinge, P, F); l_unit(hinge); l_cross(a, F, hinge); if (l_dot(a, P) > 0) for (int i = 0; i < 3; i++) hinge[i] = -hinge[i];
-    /* four fingers closed side by side, as one: no gaps to see through, a groove between each two */
-    const float curl = 0.16f, bend[3] = { curl + 1.02f * grip, curl * 1.3f + 1.20f * grip, curl + 0.70f * grip };
-    for (int k = 0; k < 4; k++) {
-        static const float x_[] = { 0.0285f, 0.0095f, -0.0095f, -0.0275f }, len[] = { 0.95f, 1.03f, 0.98f, 0.84f }, fat[] = { 1.0f, 1.04f, 1.0f, 0.92f };
-        const float bone[3] = { 0.038f * big * len[k], 0.025f * big * len[k], 0.018f * big * len[k] };
-        float p[3], d[3];
-        l_at(p, wrist, 0.080f * big, F); l_at(p, p, x_[k] * big + 0.003f * big, U); l_at(p, p, bow * sinf(0.080f / 0.088f * 2.6f) - 0.001f * big, K);
-        for (int i = 0; i < 3; i++) d[i] = F[i] + (1 - grip) * 0.3f * x_[k] * U[i];
-        l_unit(d); float h[3]; memcpy(h, hinge, 12); l_off(h, d); l_unit(h);
-        limb_finger(p, d, h, bone, bend, 0.0102f * big * fat[k], nails);
-    }
+    (void)nails; (void)c; (void)ax;
 }
 
 /* 0 trainers, 1 heels, 2 wedge sandals: the ankle over the ground, and ahead of the heel's back */
