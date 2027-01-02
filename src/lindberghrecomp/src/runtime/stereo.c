@@ -482,6 +482,23 @@ static float fx_ground(const float *box)
     return d < 3 ? 3 : d;
 }
 
+/* The lens' last number as this draw really has it. The game multiplies its
+ * lens with the camera before the piece's place, so in clip space the depth
+ * of everything is the difference of two distances from the course's start,
+ * rounded: a hair at the start, a tenth of the whole near plane some kilometres
+ * on. Turned back by the lens' true number a piece is then off by centimetres,
+ * each by its own and another in every picture. The registers tell what it is. */
+extern GLfloat or2_nv_pose[84 * 4];
+static int g_or2_program;              /* what is being drawn goes by a vertex program */
+static float or2_depth(const float *P)
+{
+    const float *t = or2_nv_pose;       /* c[8] to c[11]: clip space, by rows */
+    if (!g_or2_program) return P[14];
+    const double was = (double)t[11] + (double)P[10] * t[15];
+    for (int i = 0; i < 3; i++) if (!(fabs((double)t[8 + i] + (double)P[10] * t[12 + i]) < 0.005)) return P[14];
+    return fabs(was - P[14]) < 0.06 * fabs(P[14]) ? (float)was : P[14];
+}
+
 /* What takes the game's clip space to an eye's, for a kind of draw. */
 static int g_fx_tag;                    /* what is being drawn marks a car (or2_fx.h) */
 static void or2_matrix(int eye, int kind, const float *P, const float *box, float *M)
@@ -505,7 +522,8 @@ static void or2_matrix(int eye, int kind, const float *P, const float *box, floa
         or2_frustum(t, P[10], P[14], e);
         mat_mul(e, e, view);
         mat_mul(e, e, g_seat_is_own && g_seat_live ? g_seat_own : g_or2_level);
-        if (!lg_stereo_clip_reprojection(P, e, M)) mat_identity(M);
+        float Q[16]; memcpy(Q, P, sizeof Q); Q[14] = or2_depth(P);
+        if (!lg_stereo_clip_reprojection(Q, e, M)) mat_identity(M);
         return;
     }
     memset(S, 0, sizeof S);
@@ -2047,6 +2065,7 @@ static int transform_call(CPU *c, HleId id, const char *n)
         if (g_mark == g_frame && !g_replaying && glIsEnabled(GL_BLEND) && (kind == EYE_PLAIN || kind == EYE_WORLD)) fx_tell(n, c, kind, P);
         /* behind the car too the people get their hands: the game leaves them off for the headset's wide lens */
         if (g_vr_world && kind == EYE_WORLD) or2_level();
+        g_or2_program = glIsEnabled(GL_VERTEX_PROGRAM_ARB) != 0;
         g_seat_is_own = g_vr_world && kind == EYE_WORLD && (k == K_DRAWELEMENTS || k == K_DRAWARRAYS) && glIsEnabled(GL_VERTEX_PROGRAM_ARB) &&
                         seat_is_own(P, k == K_DRAWARRAYS ? AI32(2) : AI32(1), k == K_DRAWARRAYS ? A32(1) : A32(3), g_tex2d_bound);
         if (g_vr_world && !g_replaying && kind == EYE_WORLD && k == K_DRAWELEMENTS && glIsEnabled(GL_VERTEX_PROGRAM_ARB)) limb_watch(P, A32(0), AI32(1), A32(2), A32(3));
