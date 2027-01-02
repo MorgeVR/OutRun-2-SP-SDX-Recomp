@@ -664,33 +664,21 @@ static void limb_ring(LimbRing *r, const float *c, const float *u, const float *
  * `hinge`, towards the palm. */
 static void limb_finger(const float *p, const float *d, const float *hinge, const float bone[3], const float bend[3], float fat, int nail)
 {
-    LimbRing r[12]; int n = 0;
-    float at[3], dir[3], up[3]; memcpy(at, p, 12); memcpy(dir, d, 12);
+    LimbRing r[5]; int n = 0;
+    float at[3], dir[3], up[3], q[3]; memcpy(at, p, 12); memcpy(dir, d, 12);
+    (void)nail;
     l_cross(up, dir, hinge); l_unit(up);            /* the back of the finger */
     for (int b = 0; b < 3; b++) {
-        const float cs = cosf(bend[b]), sn = sinf(bend[b]); float nd[3], nu[3];
-        for (int j = 0; j < 3; j++) { nd[j] = cs * dir[j] - sn * up[j]; nu[j] = cs * up[j] + sn * dir[j]; }
-        float mu[3]; for (int j = 0; j < 3; j++) mu[j] = up[j] + nu[j]; l_unit(mu);
-        const float f = fat * (1 - 0.07f * b);
-        limb_ring(&r[n++], at, hinge, mu, f * 1.05f, f * 1.05f, 2);         /* the joint */
+        const float cs = cosf(bend[b]), sn = sinf(bend[b]); float nd[3], nu[3], mu[3];
+        for (int j = 0; j < 3; j++) { nd[j] = cs * dir[j] - sn * up[j]; nu[j] = cs * up[j] + sn * dir[j]; mu[j] = up[j] + nu[j]; }
+        l_unit(mu);
+        const float f = fat * (1.18f - 0.10f * b);
+        limb_ring(&r[n++], at, hinge, mu, f, f, 2);
         memcpy(dir, nd, 12); memcpy(up, nu, 12);
-        float q[3]; l_at(q, at, bone[b] * 0.5f, dir);
-        limb_ring(&r[n++], q, hinge, up, f * 0.95f, f * 0.93f, 2);
         l_at(at, at, bone[b], dir);
     }
-    const float f = fat * 0.84f; float q[3];
-    l_at(q, at, -f * 0.55f, dir); limb_ring(&r[n++], q, hinge, up, f, f * 0.92f, 2);
-    l_at(q, at, 0, dir);          limb_ring(&r[n++], q, hinge, up, f * 0.78f, f * 0.70f, 2);
-    l_at(q, at, f * 0.32f, dir);  limb_ring(&r[n++], q, hinge, up, f * 0.36f, f * 0.32f, 2);
-    limb_loft(r, n, 10, 0, INK_SKIN, NULL, NULL, -1, 2);
-    if (nail) {
-        LimbRing s[3];
-        for (int i = 0; i < 3; i++) {
-            l_at(q, at, f * (-1.25f + 0.72f * i), dir); l_at(q, q, f * (i == 2 ? 0.50f : 0.66f), up);
-            limb_ring(&s[i], q, hinge, up, f * (i == 2 ? 0.50f : 0.66f), f * 0.30f, 2);
-        }
-        limb_loft(s, 3, 8, 0, INK_NAIL, NULL, NULL, -1, 3);
-    }
+    l_at(q, at, 0, dir); limb_ring(&r[n++], q, hinge, up, fat * 0.72f, fat * 0.66f, 2);
+    limb_loft(r, n, 5, 0, INK_SKIN, NULL, NULL, -1, 2);
 }
 
 /* cut: where the forearm stops. F: the way the hand points; K: out of its
@@ -707,7 +695,7 @@ static void limb_hand(const struct LimbCut *cut, const float *A, const float *wr
     if (!cuff) { const float m = cut->mean; if (wa > m * 1.02f) wa = m * 1.02f; if (wb > m * 0.80f) wb = m * 0.80f; if (wa < 0.021f) wa = 0.021f; if (wb < 0.016f) wb = 0.016f; }
     else { const float m = cut->mean * 0.95f; if (wa > m) wa = m < 0.020f ? 0.020f : m; if (wb > m * 0.86f) wb = m * 0.86f < 0.016f ? 0.016f : m * 0.86f; }
     /* the wrist: a curve from the arm's end to the hand */
-    const int steps = 6; const float pull = gap * 0.42f;
+    const int steps = 4; const float pull = gap * 0.42f;
     float U0[3], K0[3]; memcpy(U0, U, 12); l_off(U0, ax); l_unit(U0); l_cross(K0, ax, U0); if (l_dot(K0, K) < 0) for (int i = 0; i < 3; i++) K0[i] = -K0[i];
     for (int i = 0; i < steps; i++) {
         const float t = (float)i / (steps - 1), s = 1 - t;
@@ -723,34 +711,34 @@ static void limb_hand(const struct LimbCut *cut, const float *A, const float *wr
         if (cuff && !i) l_at(q, q, -0.02f, ax);
         limb_ring(&r[n++], q, u, w, m * (1 - e) + wa * e, m * (1 - e) + wb * e, 2.1f);
     }
-    limb_loft(r, n, 20, 0, INK_SKIN, cuff ? NULL : cut, A, cuff ? -1 : strip, 0);
+    limb_loft(r, n, cuff ? 8 : 12, 0, INK_SKIN, cuff ? NULL : cut, A, cuff ? -1 : strip, 0);
     if (cuff) {                         /* the end of a sleeve, closed round the wrist */
         LimbRing s[4]; float p[3];
         l_at(p, c, -0.004f, ax); limb_ring(&s[0], p, U0, K0, cut->mean, cut->mean, 2);
         l_at(p, c, 0.004f, ax);  limb_ring(&s[1], p, U0, K0, cut->mean, cut->mean, 2);
         l_at(p, c, 0.005f, ax);  limb_ring(&s[2], p, U0, K0, wa * 1.12f, wb * 1.15f, 2);
         l_at(p, c, -0.015f, ax); limb_ring(&s[3], p, U0, K0, wa * 0.9f, wb * 0.9f, 2);
-        limb_loft(s, 4, 20, 0, INK_CUFF, cut, A, -1, 0);
+        limb_loft(s, 4, 12, 0, INK_CUFF, cut, A, -1, 0);
     }
     /* the palm, bowed a little when it holds something */
     const float L = 0.088f * big, wide = 0.041f * big, thick = 0.0135f * big, bow = grip * 0.010f;
     n = 0;
-    static const float at_[] = { 0, 0.14f, 0.38f, 0.66f, 0.90f, 1.02f, 1.08f }, w_[] = { 0, 0.86f, 0.97f, 1.0f, 1.0f, 0.93f, 0.74f }, t_[] = { 0, 1.28f, 1.24f, 1.08f, 0.90f, 0.72f, 0.40f };
-    for (int i = 0; i < 7; i++) {
+    static const float at_[] = { 0, 0.34f, 0.92f, 1.05f }, w_[] = { 0, 0.97f, 1.02f, 0.86f }, t_[] = { 0, 1.28f, 0.98f, 0.55f };
+    for (int i = 0; i < 4; i++) {
         l_at(q, wrist, at_[i] * L, F); l_at(q, q, bow * sinf(at_[i] * 2.6f), K); l_at(q, q, i ? 0.003f * big : 0, U);
         limb_ring(&r[n++], q, U, K, i ? wide * w_[i] : wa, i ? thick * t_[i] : wb, i ? 2.6f : 2.1f);
     }
-    limb_loft(r, n, 20, 0, INK_SKIN, NULL, NULL, -1, 2);
+    limb_loft(r, n, 8, 0, INK_SKIN, NULL, NULL, -1, 2);
     /* the ball of the thumb */
     n = 0;
     float T[3]; for (int i = 0; i < 3; i++) T[i] = 0.70f * F[i] + 0.66f * U[i] + (0.20f + 0.35f * grip) * P[i]; l_unit(T);
     float side_[3], back[3]; l_cross(side_, T, P); l_unit(side_); l_cross(back, side_, T); l_unit(back);
-    for (int i = 0; i < 6; i++) {
-        static const float f_[] = { -0.012f, 0.004f, 0.020f, 0.036f, 0.048f, 0.054f }, g_[] = { 0.35f, 0.82f, 1.0f, 0.86f, 0.70f, 0.4f };
+    for (int i = 0; i < 3; i++) {
+        static const float f_[] = { -0.010f, 0.020f, 0.054f }, g_[] = { 0.55f, 1.05f, 0.60f };
         l_at(q, wrist, 0.016f * big, F); l_at(q, q, 0.013f * big, U); l_at(q, q, 0.004f * big, P); l_at(q, q, f_[i] * big, T);
         limb_ring(&r[n++], q, side_, back, 0.0165f * big * g_[i], 0.0150f * big * g_[i], 2);
     }
-    limb_loft(r, n, 12, 0, INK_SKIN, NULL, NULL, -1, 3);
+    limb_loft(r, n, 5, 0, INK_SKIN, NULL, NULL, -1, 3);
     {
         float base[3], hinge[3], Q[3];
         l_at(base, q, -0.010f * big, T);
@@ -774,87 +762,39 @@ static void limb_hand(const struct LimbCut *cut, const float *A, const float *wr
     }
 }
 
-static float g_shoe_side = 1;           /* which side the big toe is on */
-/* A ribbon through these points, lying on whatever `on` points out of. */
-static void limb_ribbon(float (*p)[3], float (*on)[3], int n, float wide, int ink)
-{
-    LimbRing r[24];
-    if (n > 24) n = 24;
-    for (int i = 0; i < n; i++) {
-        float d[3], u[3], w[3]; l_at(d, p[i < n - 1 ? i + 1 : i], -1, p[i ? i - 1 : i]); l_unit(d);
-        memcpy(u, on[i], 12); l_off(u, d); l_unit(u); l_cross(w, d, u);
-        limb_ring(&r[i], p[i], w, u, wide, 0.0013f, 2);
-    }
-    limb_loft(r, n, 6, 0, ink, NULL, NULL, -1, 3);
-}
-
 /* 0 trainers, 1 heels, 2 wedge sandals: the ankle over the ground, and ahead of the heel's back */
 #define LEG_HIGH(k) ((k) == 1 ? 0.125f : (k) ? 0.134f : 0.105f)
 #define LEG_AHEAD(k) ((k) == 1 ? 0.026f : (k) ? 0.030f : 0.036f)
 /* A shoe standing at `heel` (the ground under it), pointing along D, U up from the sole. */
 static void limb_shoe(const float *heel, const float *D, const float *up, const float *S, int kind)
 {
-    LimbRing r[14]; float q[3]; int n;
-    if (kind == 0) {                    /* a trainer */
-        static const float x[] = { -0.012f, 0.004f, 0.035f, 0.080f, 0.125f, 0.165f, 0.200f, 0.222f, 0.232f };
-        static const float w[] = { 0.020f, 0.030f, 0.033f, 0.034f, 0.040f, 0.043f, 0.038f, 0.026f, 0.012f };
-        static const float h[] = { 0.060f, 0.082f, 0.086f, 0.082f, 0.066f, 0.052f, 0.043f, 0.034f, 0.024f };
-        n = 0; for (int i = 0; i < 9; i++) { l_at(q, heel, x[i], D); l_at(q, q, 0.018f + (h[i] - 0.018f) / 2, up); limb_ring(&r[n++], q, S, up, w[i], (h[i] - 0.010f) / 2, 2.5f); }
-        limb_loft(r, n, 18, 0, INK_WHITE, NULL, NULL, -1, 3);
-        n = 0; for (int i = 0; i < 9; i++) { l_at(q, heel, x[i] * 1.02f - 0.001f, D); l_at(q, q, 0.013f + (i > 6 ? 0.004f * (i - 6) : 0), up); limb_ring(&r[n++], q, S, up, w[i] + 0.0035f, 0.0125f, 5); }
-        limb_loft(r, n, 18, 0, INK_SOLE, NULL, NULL, -1, 3);
-        n = 0; for (int i = 0; i < 3; i++) { static const float y[] = { 0.076f, 0.092f, 0.100f }; l_at(q, heel, 0.036f, D); l_at(q, q, y[i], up); limb_ring(&r[n++], q, S, D, 0.034f + 0.002f * (i == 1), 0.040f, 2.2f); }
-        limb_loft(r, n, 18, 0, INK_ACCENT, NULL, NULL, -1, 0);
-        for (int s = -1; s <= 1; s += 2) {  /* a stripe on each side */
-            n = 0; for (int i = 0; i < 4; i++) { l_at(q, heel, 0.060f + 0.016f * i, D); l_at(q, q, 0.036f + 0.006f * i, up); l_at(q, q, s * (0.0325f + 0.0008f * i), S); limb_ring(&r[n++], q, D, S, 0.0075f, 0.0030f, 3); }
-            limb_loft(r, n, 8, 0, INK_ACCENT, NULL, NULL, -1, 3);
-        }
-        for (int i = 0; i < 4; i++) {       /* laces */
-            n = 0; const float d = 0.088f + 0.017f * i, y = 0.0850f - 0.0060f * i;
-            for (int k = 0; k < 5; k++) { const float t = (k - 2) / 2.0f; l_at(q, heel, d, D); l_at(q, q, y + 0.003f - 0.008f * t * t, up); l_at(q, q, 0.017f * t, S); limb_ring(&r[n++], q, D, up, 0.0032f, 0.0022f, 2); }
-            limb_loft(r, n, 6, 0, INK_SOLE, NULL, NULL, -1, 3);
-        }
-    } else if (kind == 2) {             /* a sandal on a cork wedge, a striped band over bare toes */
-        static const float sx[] = { -0.004f, 0.010f, 0.022f, 0.045f, 0.080f, 0.115f, 0.150f, 0.180f, 0.204f, 0.216f };
-        static const float lo[] = { 0.040f, 0.014f, 0, 0, 0, 0, 0, 0.001f, 0.004f, 0.009f };
-        static const float hi[] = { 0.0745f, 0.0735f, 0.071f, 0.065f, 0.050f, 0.035f, 0.0245f, 0.022f, 0.022f, 0.020f };
-        static const float sw[] = { 0.020f, 0.027f, 0.031f, 0.032f, 0.033f, 0.037f, 0.042f, 0.042f, 0.035f, 0.021f };
-        n = 0; for (int i = 0; i < 10; i++) { l_at(q, heel, sx[i], D); l_at(q, q, (lo[i] + hi[i]) / 2, up); limb_ring(&r[n++], q, S, up, sw[i], (hi[i] - lo[i]) / 2, 7); }
-        limb_loft(r, n, 24, 0, INK_CORK, NULL, NULL, -1, 3);
-        static const float x[] = { 0.002f, 0.012f, 0.035f, 0.070f, 0.105f, 0.135f, 0.160f, 0.180f };
-        static const float w[] = { 0.014f, 0.024f, 0.027f, 0.026f, 0.031f, 0.036f, 0.037f, 0.032f };
-        static const float top[] = { 0.0735f, 0.072f, 0.067f, 0.053f, 0.038f, 0.028f, 0.0235f, 0.022f };
-        static const float h[] = { 0.045f, 0.066f, 0.080f, 0.068f, 0.049f, 0.036f, 0.026f, 0.017f };
-        n = 0; for (int i = 0; i < 8; i++) { l_at(q, heel, x[i], D); l_at(q, q, top[i] + h[i] / 2, up); limb_ring(&r[n++], q, S, up, w[i], h[i] / 2, 2.3f); }
-        limb_loft(r, n, 20, 0, INK_SKIN, NULL, NULL, -1, 3);
-        const float hinge[3] = { -S[0], -S[1], -S[2] };
-        for (int k = 0; k < 5; k++) {
-            static const float out[] = { 0.0240f, 0.0070f, -0.0065f, -0.0185f, -0.0290f }, from[] = { 0.174f, 0.174f, 0.170f, 0.164f, 0.156f }, len[] = { 1.10f, 1.05f, 0.95f, 0.85f, 0.75f }, fat[] = { 0.0105f, 0.0076f, 0.0072f, 0.0069f, 0.0067f };
-            const float bone[3] = { 0.013f * len[k], 0.010f * len[k], 0.007f * len[k] }, bend[3] = { 0.04f, 0.16f, 0.14f };
-            l_at(q, heel, from[k], D); l_at(q, q, 0.0225f + fat[k] + 0.002f, up); l_at(q, q, out[k] * g_shoe_side, S);
-            limb_finger(q, D, hinge, bone, bend, fat[k], 1);
-        }
-        for (int k = 0; k < 4; k++) {       /* the band, and three stripes along it */
-            const float from = k ? 0.124f + 0.0135f * (k - 1) : 0.116f, to = k ? from + 0.0065f : 0.168f, over = k ? 0.0042f : 0.0032f; const int m = k ? 2 : 6;
-            n = 0; for (int i = 0; i < m; i++) {
-                const float at = from + (to - from) * i / (m - 1); int j = 0; while (j < 6 && x[j + 1] < at) j++;
-                const float f = (at - x[j]) / (x[j + 1] - x[j]), W = w[j] + f * (w[j + 1] - w[j]), H = h[j] + f * (h[j + 1] - h[j]), T = top[j] + f * (top[j + 1] - top[j]);
-                l_at(q, heel, at, D); l_at(q, q, T + H / 2, up); limb_ring(&r[n++], q, S, up, W + over, H / 2 + over, 2.6f);
-            }
-            limb_loft(r, n, 20, 0, k ? INK_STRIPE : INK_BAND, NULL, NULL, -1, 3);
-        }
-    } else {                            /* a court shoe on a heel */
-        static const float x[] = { -0.004f, 0.010f, 0.035f, 0.070f, 0.110f, 0.145f, 0.175f, 0.200f, 0.216f };
-        static const float w[] = { 0.012f, 0.023f, 0.026f, 0.025f, 0.031f, 0.036f, 0.031f, 0.020f, 0.008f };
-        static const float lift[] = { 0.066f, 0.066f, 0.060f, 0.040f, 0.014f, 0.004f, 0.003f, 0.004f, 0.006f };
-        static const float h[] = { 0.052f, 0.056f, 0.040f, 0.030f, 0.026f, 0.030f, 0.030f, 0.022f, 0.012f };
-        static const float foot[] = { 0.056f, 0.074f, 0.086f, 0.078f, 0.055f, 0.040f, 0.026f, 0.016f, 0.008f };
-        n = 0; for (int i = 0; i < 9; i++) { l_at(q, heel, x[i], D); l_at(q, q, lift[i] + 0.002f + h[i] / 2, up); limb_ring(&r[n++], q, S, up, w[i] + 0.002f, h[i] / 2, 2.4f); }
-        limb_loft(r, n, 18, 0, INK_WHITE, NULL, NULL, -1, 3);
-        n = 0; for (int i = 0; i < 8; i++) { l_at(q, heel, x[i], D); l_at(q, q, lift[i] + 0.004f + foot[i] / 2, up); limb_ring(&r[n++], q, S, up, w[i] - 0.0005f, foot[i] / 2, 2.2f); }
-        limb_loft(r, n, 18, 0, INK_SKIN, NULL, NULL, -1, 3);
-        n = 0; for (int i = 0; i < 4; i++) { static const float y[] = { 0.0f, 0.020f, 0.048f, 0.070f }, a[] = { 0.0055f, 0.0060f, 0.011f, 0.020f }; l_at(q, heel, 0.010f + 0.003f * i, D); l_at(q, q, y[i], up); limb_ring(&r[n++], q, S, D, a[i], a[i], 2.4f); }
-        limb_loft(r, n, 10, 0, INK_WHITE, NULL, NULL, -1, 3);
+    /* plain shapes, as OutRun 2006's own: a few rings of six or eight corners */
+    LimbRing r[8]; float q[3]; int n = 0;
+    if (kind == 0) {                    /* a trainer, and its sole */
+        static const float x[] = { -0.012f, 0.030f, 0.085f, 0.165f, 0.230f }, w[] = { 0.024f, 0.034f, 0.035f, 0.043f, 0.018f }, h[] = { 0.070f, 0.092f, 0.084f, 0.052f, 0.030f };
+        for (int i = 0; i < 5; i++) { l_at(q, heel, x[i], D); l_at(q, q, 0.016f + (h[i] - 0.016f) / 2, up); limb_ring(&r[n++], q, S, up, w[i], (h[i] - 0.012f) / 2, 2.6f); }
+        limb_loft(r, n, 8, 0, INK_WHITE, NULL, NULL, -1, 3);
+        n = 0; for (int i = 0; i < 5; i++) { l_at(q, heel, x[i] * 1.02f, D); l_at(q, q, 0.011f + (i == 4 ? 0.006f : 0), up); limb_ring(&r[n++], q, S, up, w[i] + 0.004f, 0.012f, 8); }
+        limb_loft(r, n, 8, 0, INK_SOLE, NULL, NULL, -1, 3);
+        return;
+    }
+    /* hers: a foot, and under it a wedge or a court shoe */
+    static const float x[] = { 0.000f, 0.040f, 0.105f, 0.165f, 0.212f }, w[] = { 0.022f, 0.029f, 0.033f, 0.039f, 0.019f };
+    static const float top[2][5] = { { 0.066f, 0.058f, 0.018f, 0.004f, 0.006f }, { 0.0745f, 0.066f, 0.038f, 0.022f, 0.021f } }, h[] = { 0.058f, 0.082f, 0.050f, 0.027f, 0.013f };
+    const int k = kind == 2;
+    for (int i = 0; i < 5; i++) { l_at(q, heel, x[i], D); l_at(q, q, top[k][i] + h[i] / 2, up); limb_ring(&r[n++], q, S, up, w[i], h[i] / 2, 2.4f); }
+    limb_loft(r, n, 8, 0, INK_SKIN, NULL, NULL, -1, 3);
+    if (k) {
+        static const float lo[] = { 0.006f, 0, 0, 0, 0.006f };
+        n = 0; for (int i = 0; i < 5; i++) { l_at(q, heel, x[i] + (i == 4 ? 0.006f : i ? 0 : -0.006f), D); l_at(q, q, (lo[i] + top[1][i] + 0.002f) / 2, up); limb_ring(&r[n++], q, S, up, w[i] + 0.005f, (top[1][i] + 0.002f - lo[i]) / 2, 8); }
+        limb_loft(r, n, 8, 0, INK_CORK, NULL, NULL, -1, 3);
+        n = 0; for (int i = 0; i < 2; i++) { const float f = i ? 0.9f : 0.15f, H = h[2] + f * (h[3] - h[2]), T = top[1][2] + f * (top[1][3] - top[1][2]); l_at(q, heel, x[2] + f * (x[3] - x[2]), D); l_at(q, q, T + H / 2, up); limb_ring(&r[n++], q, S, up, w[2] + f * (w[3] - w[2]) + 0.004f, H / 2 + 0.004f, 2.4f); }
+        limb_loft(r, n, 8, 0, INK_BAND, NULL, NULL, -1, 0);
+    } else {
+        n = 0; for (int i = 0; i < 5; i++) { const float H = i == 0 ? 0.050f : i == 1 ? 0.038f : i == 4 ? 0.016f : 0.030f; l_at(q, heel, x[i], D); l_at(q, q, top[0][i] - 0.002f + H / 2, up); limb_ring(&r[n++], q, S, up, w[i] + 0.0025f, H / 2, 3); }
+        limb_loft(r, n, 8, 0, INK_WHITE, NULL, NULL, -1, 3);
+        n = 0; for (int i = 0; i < 2; i++) { l_at(q, heel, 0.010f + 0.006f * i, D); l_at(q, q, 0.068f * i, up); limb_ring(&r[n++], q, S, D, i ? 0.018f : 0.007f, i ? 0.018f : 0.007f, 3); }
+        limb_loft(r, n, 5, 0, INK_WHITE, NULL, NULL, -1, 3);
     }
 }
 
@@ -871,11 +811,11 @@ static void limb_leg(const struct LimbCut *cut, const float *A, const float *hee
     LimbRing r[20]; int n = 0;
     float s0[3]; memcpy(s0, S, 12); l_off(s0, ax); l_unit(s0);
     /* bent at the knee, then down a calf to the ankle: a curve's middles, and widths by place */
-    enum { N = 14 };
+    enum { N = 8 };
     for (int i = 0; i < N; i++) {
-        static const float t_[N] = { 0, 0.05f, 0.11f, 0.17f, 0.23f, 0.29f, 0.36f, 0.44f, 0.53f, 0.62f, 0.72f, 0.82f, 0.91f, 1 };
-        static const float a_[N] = { 1, 1, 0.99f, 0.97f, 0.93f, 0.88f, 0.86f, 0.87f, 0.86f, 0.80f, 0.69f, 0.58f, 0.51f, 0.50f };
-        static const float b_[N] = { 1, 1, 1.02f, 1.02f, 0.98f, 0.92f, 0.92f, 0.97f, 0.97f, 0.88f, 0.74f, 0.61f, 0.54f, 0.54f };
+        static const float t_[N] = { 0, 0.06f, 0.15f, 0.27f, 0.48f, 0.68f, 0.86f, 1 };
+        static const float a_[N] = { 1, 1, 0.97f, 0.89f, 0.88f, 0.74f, 0.54f, 0.50f };
+        static const float b_[N] = { 1, 1, 1.02f, 0.94f, 0.99f, 0.80f, 0.58f, 0.54f };
         const float t = t_[i], k = 0.24f; float d[3], u[3], w[3];
         if (t < k) {                    /* thigh to shin through the knee */
             const float s = t / k; float e[3]; l_at(e, knee, L * 0.17f, shin);
@@ -893,43 +833,10 @@ static void limb_leg(const struct LimbCut *cut, const float *A, const float *hee
         memcpy(u, S, 12); l_off(u, shin); l_unit(u); l_cross(w, u, shin); l_unit(w);
         for (int i = 0; i < 3; i++) { l_at(q, ankle, x[i], shin); l_at(q, q, y[i] * 0.5f, D); limb_ring(&r[n++], q, u, w, m * 0.50f * k[i], m * 0.56f * k[i], 2); }
     }
-    limb_loft(r, n, 24, 0, INK_SKIN, cut, A, strip, 2);
-    g_shoe_side = strip ? -1.0f : 1.0f;
-    if (kind == 2) {                    /* ribbons: up from the sole, crossed and tied round the ankle */
-        float u[3], w[3], p[24][3], o[24][3]; memcpy(u, S, 12); l_off(u, shin); l_unit(u); memcpy(w, D, 12); l_off(w, shin); l_off(w, u); l_unit(w);
-        const float R[2] = { m * 0.505f + 0.0012f, m * 0.62f + 0.0012f }, at_[2] = { 0.012f, 0.066f };
-        for (int k = 0; k < 4; k++) {       /* two rounds, two crossings */
-            const int N_ = 21;
-            for (int i = 0; i < N_; i++) {
-                const float t = (float)i / (N_ - 1), g = k < 2 ? 6.2831853f * t : 3.1415927f * (k == 2 ? t : -t) + 3.1415927f, z = k < 2 ? (float)k : t;
-                const float rr = R[0] + (R[1] - R[0]) * z; float c[3];
-                l_at(c, ankle, -(at_[0] + (at_[1] - at_[0]) * z), shin);
-                for (int j = 0; j < 3; j++) { o[i][j] = cosf(g) * w[j] + sinf(g) * u[j]; p[i][j] = c[j] + rr * (cosf(g) * w[j] * 1.07f + sinf(g) * u[j]); }
-            }
-            limb_ribbon(p, o, N_, 0.0024f, INK_RIBBON);
-        }
-        for (int k = -1; k <= 1; k += 2) {  /* from beside the arch round the back of the heel */
-            static const float x[] = { 0.058f, 0.046f, 0.033f, 0.018f, 0.004f, -0.002f }, y[] = { 0.064f, 0.074f, 0.086f, 0.099f, 0.111f, 0.122f }, z[] = { 0.0305f, 0.0305f, 0.0305f, 0.0285f, 0.0215f, 0.0080f };
-            for (int i = 0; i < 6; i++) { l_at(p[i], heel, x[i], D); l_at(p[i], p[i], y[i], up); l_at(p[i], p[i], k * z[i], S); for (int j = 0; j < 3; j++) o[i][j] = k * S[j] * z[i] / 0.0285f - D[j] * (i > 2 ? 0.25f * (i - 2) : 0); }
-            limb_ribbon(p, o, 6, 0.0026f, INK_RIBBON);
-        }
-        float knot[3], way[3]; const float out = -g_shoe_side;     /* the bow, at the front on the outside */
-        for (int j = 0; j < 3; j++) way[j] = 0.80f * w[j] + 0.60f * out * u[j];
-        l_at(knot, ankle, -at_[1], shin); l_at(knot, knot, R[1] + 0.003f, way);
-        float across[3]; l_cross(across, way, shin); l_unit(across);
-        for (int k = -1; k <= 1; k += 2) {
-            for (int i = 0; i < 9; i++) {   /* a loop */
-                const float g = 6.2831853f * i / 8; memcpy(o[i], way, 12);
-                l_at(p[i], knot, k * 0.0115f * (1 - cosf(g)), across); l_at(p[i], p[i], 0.0055f * sinf(g) + 0.003f * (1 - cosf(g)), shin); l_at(p[i], p[i], 0.0015f * (1 - cosf(g)), way);
-            }
-            limb_ribbon(p, o, 9, 0.0020f, INK_RIBBON);
-            for (int i = 0; i < 5; i++) { const float t = i / 4.0f; memcpy(o[i], way, 12); l_at(p[i], knot, k * 0.010f * t, across); l_at(p[i], p[i], 0.030f * t, shin); l_at(p[i], p[i], 0.002f * sinf(3 * t), way); }
-            limb_ribbon(p, o, 5, 0.0020f, INK_RIBBON);
-        }
-    }
+    limb_loft(r, n, 12, 0, INK_SKIN, cut, A, strip, 2);
     if (!kind) {                        /* a short sock */
         n = 0; for (int i = 0; i < 4; i++) { l_at(q, ankle, 0.022f - 0.020f * i, shin); float w[3], u[3]; memcpy(u, S, 12); l_off(u, shin); l_unit(u); l_cross(w, u, shin); limb_ring(&r[n++], q, u, w, m * 0.50f + 0.003f + (i == 3 ? -0.001f : 0.001f * i), m * 0.54f + 0.003f, 2); }
-        limb_loft(r, n, 18, 0, INK_SOCK, NULL, NULL, -1, 0);
+        limb_loft(r, n, 12, 0, INK_SOCK, NULL, NULL, -1, 0);
     }
     limb_shoe(heel, D, up, S, kind);
 }
@@ -1241,7 +1148,8 @@ static int limb_space(const float *P, float *A)          /* the draw's own space
     for (int c = 0; c < 4; c++) { m[c * 4] = t[c] / P[0]; m[c * 4 + 1] = t[4 + c] / P[5]; m[c * 4 + 2] = -t[12 + c]; }
     m[15] = 1;
     for (int c = 0; c < 3; c++) { const float n = l_dot(m + c * 4, m + c * 4); if (!(fabsf(n - 1) < 0.03f)) return 0; }
-    mat_mul(A, g_limb_cam, m);
+    if (g_seat_is_own) memcpy(A, g_seat_at, 64);       /* without the body's quiver, as it is drawn */
+    else mat_mul(A, g_limb_cam, m);
     return 1;
 }
 
@@ -1378,6 +1286,9 @@ static void limb_after(void)
     g_nlv = g_nli = 0;
     if (l->role == LIMB_HAND) limb_pose_hand(l); else limb_pose_legs(l);
     if (!g_nli) return;
+#ifdef OR2_ES_TEST
+    if (getenv("LIMBDUMP") && g_frame == 100) { char n[64]; snprintf(n, sizeof n, "/tmp/limb_%d_%d.bin", l->role * 10 + l->person, l->side); FILE *f = fopen(n, "wb"); fwrite(&g_nlv, 4, 1, f); fwrite(&g_nli, 4, 1, f); fwrite(g_lv, sizeof *g_lv, g_nlv, f); fwrite(g_li, 2, g_nli, f); fclose(f); }
+#endif
     LimbArr a[16]; const int numbered = limb_arrays(a);
     if (!a[0].on || a[0].size < 3 || !a[8].on || a[8].size < 2) {
         static int told; if (!told++) fprintf(stderr, "[limbs] no place or picture among what the piece is drawn from\n");

@@ -536,6 +536,8 @@ static void or2_matrix(int eye, int kind, const float *P, const float *box, floa
     mat_mul(M, e, S);
 }
 
+static void seat_mend(const SeatLate *l, const float *T) { (void)l; (void)T; }     /* a headset build's: here each eye is drawn on its own */
+
 /* The host's side: the race camera each frame it is used, its usual lens,
  * and whether the headset is showing the world. */
 void stereo_or2_camera(const float view[16]) { memcpy(g_or2_view, view, 64); g_or2_view_frame = g_frame; }
@@ -2039,11 +2041,11 @@ static int transform_call(CPU *c, HleId id, const char *n)
             }
         }
         if (g_mark == g_frame && !g_replaying && glIsEnabled(GL_BLEND) && (kind == EYE_PLAIN || kind == EYE_WORLD)) fx_tell(n, c, kind, P);
-        if (g_vr_world && !g_replaying && kind == EYE_WORLD && k == K_DRAWELEMENTS && glIsEnabled(GL_VERTEX_PROGRAM_ARB)) limb_watch(P, A32(0), AI32(1), A32(2), A32(3));
         /* behind the car too the people get their hands: the game leaves them off for the headset's wide lens */
         if (g_vr_world && kind == EYE_WORLD) or2_level();
-        g_seat_is_own = g_vr_world && kind == EYE_WORLD && g_seat_live && (k == K_DRAWELEMENTS || k == K_DRAWARRAYS) && glIsEnabled(GL_VERTEX_PROGRAM_ARB) &&
+        g_seat_is_own = g_vr_world && kind == EYE_WORLD && (k == K_DRAWELEMENTS || k == K_DRAWARRAYS) && glIsEnabled(GL_VERTEX_PROGRAM_ARB) &&
                         seat_is_own(P, k == K_DRAWARRAYS ? AI32(2) : AI32(1), k == K_DRAWARRAYS ? A32(1) : A32(3), g_tex2d_bound);
+        if (g_vr_world && !g_replaying && kind == EYE_WORLD && k == K_DRAWELEMENTS && glIsEnabled(GL_VERTEX_PROGRAM_ARB)) limb_watch(P, A32(0), AI32(1), A32(2), A32(3));
         const int car = g_vr_world && (g_seat_live || g_limb_cam_at == g_frame);
         if (g_seat_live && k == K_DRAWARRAYS && kind != EYE_WORLD && AI32(2) <= 6 && glIsEnabled(GL_BLEND)) limb_unshade();
         if (car && kind == EYE_WORLD && k == K_DRAWELEMENTS) {
