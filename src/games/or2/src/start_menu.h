@@ -1,4 +1,5 @@
 /* OutRun 2 SP launch screen. Render in 1280x720 logical coordinates at 3x. */
+#include "../../../lindberghrecomp/src/runtime/or2_vr_version.h"
 #include <math.h>
 #include "../../../wheel_input.h"
 #define NAVY RGB(13,16,45)
@@ -252,7 +253,7 @@ static void draw(HDC d){
       swprintf(s,128,L"%u km/h",oldPeak);label(d,675,435,28,1,ICE,s);
     }else label(d,675,281,24,1,WHITE,L"No records yet");
  }
- const wchar_t *hint=sub==START?(row==2?L"Choose drivers and view records":row==3?(shown==SHOW_HEADSET?L"For a connected OpenXR headset":shown==SHOW_SIDES?L"Side by side, for a 3D screen":L"← →   3D screen or VR headset"):row==4?L"W   Wheel setup     /     B at preview binds buttons and paddles":row==5?L"Return to desktop":row?L"Two players   /   One screen":L"Classic arcade modes"):
+ const wchar_t *hint=sub==START?(row==2?L"Choose drivers and view records":row==3?(shown==SHOW_HEADSET?L"For a connected OpenXR headset   /   VR v" OR2_VR_VERSION:shown==SHOW_SIDES?L"Side by side, for a 3D screen":L"← →   3D screen or VR headset"):row==4?L"W   Wheel setup     /     B at preview binds buttons and paddles":row==5?L"Return to desktop":row?L"Two players   /   One screen":L"Classic arcade modes"):
    sub==SPLIT?(row==3?L"← →   Best of 3 or 5     /     A   Start cup":row==2?L"One race with a rematch option":L"Choose the layout and controls"):
    sub==EDIT_NAME?L"Type a name or choose letters.  _   Space":
    sub==PROFILES?(row==3?L"Shared records are kept separately":L"← →   Select driver     /     A   Rename"):L"";

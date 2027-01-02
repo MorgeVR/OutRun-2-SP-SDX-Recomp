@@ -57,6 +57,7 @@ static struct {
     int seen;                           /* the head has been found at least once */
 } vr = { .recentre = 1, .origin_q = { 0, 0, 0, 1 } };
 
+#include "or2_vr_version.h"
 #define VR_LOG(...) fprintf(stderr, "[vr] " __VA_ARGS__)
 
 /* 60 pictures a second only go evenly into a headset at 120: at 72 or 90 some
@@ -149,7 +150,7 @@ static int vr_load(void)
     const char *ext[] = { XR_KHR_OPENGL_ENABLE_EXTENSION_NAME, XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME };
     const int rates = vr_has(get, ext[1]);
     XrInstanceCreateInfo ci = { XR_TYPE_INSTANCE_CREATE_INFO };
-    strcpy(ci.applicationInfo.applicationName, "OutRun 2 SP SDX");
+    strcpy(ci.applicationInfo.applicationName, "OutRun 2 SP VR v" OR2_VR_VERSION); VR_LOG("OutRun 2 SP VR v%s\n", OR2_VR_VERSION);
     strcpy(ci.applicationInfo.engineName, "lindberghrecomp");
     ci.applicationInfo.apiVersion = XR_MAKE_VERSION(1, 0, 0);
     ci.enabledExtensionCount = rates ? 2 : 1; ci.enabledExtensionNames = ext;
