@@ -340,7 +340,11 @@ static int fx_batch(CPU *c, int program)
                 float *o = pos[first + i + j];
                 o[0] = cx + (o[0] - cx) * g_fx_puff; o[1] = cy + (o[1] - cy) * g_fx_puff;
             }
-            for (int j = 0; j < 4; j++) near_[nn++] = (GLushort)(first + i + j);
+            for (int j = 0; j < 4; j++) {               /* clip space as a lens leaves it: how far it is in w (or2_split) */
+                float *o = pos[first + i + j];
+                for (int r = 0; r < 4; r++) o[r] *= w[j];
+                near_[nn++] = (GLushort)(first + i + j);
+            }
         } else {
             float x0 = 9, x1 = -9, y0 = 9, y1 = -9;
             for (int j = 0; j < 4; j++) {

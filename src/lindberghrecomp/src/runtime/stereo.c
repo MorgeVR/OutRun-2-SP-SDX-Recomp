@@ -404,6 +404,7 @@ static int g_proj_dirty;
 static int   g_or2;                     /* this game's own stereo path (or2_eye.h) */
 static float g_or2_sep = 0.12f, g_or2_screen = 6.0f;   /* eye separation, and the display's distance, in metres */
 enum { EYE_PLAIN, EYE_WORLD, EYE_HUD, EYE_SKY, EYE_NEAR, EYE_DROP };
+static float g_or2_lensed[16]; static int g_or2_direct;
 static float g_or2_fixed[16] = { 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1 };  /* in front of GL_PROJECTION, for draws without a program */
 static float g_or2_hud = 3.0f;          /* how far the race display floats on a 3D screen */
 static float g_or2_view[16];            /* the race camera, world to camera, as the game last set it */
@@ -460,10 +461,12 @@ static void or2_level(void)
     g_or2_level[12] = -off[0]; g_or2_level[13] = -g_vr_up - off[1]; g_or2_level[14] = -g_vr_back - off[2];
 }
 
+static float g_or2_eye[2];              /* the eyes' lens: what makes depth of distance */
 static void or2_frustum(const float t[4], float p10, float p14, float *e)
 {
     memset(e, 0, 64);
     seat_clip(&p10, &p14);
+    g_or2_eye[0] = p10; g_or2_eye[1] = p14;
     e[0] = 2 / (t[0] + t[1]); e[5] = 2 / (t[2] + t[3]);
     e[8] = (t[1] - t[0]) / (t[1] + t[0]); e[9] = (t[3] - t[2]) / (t[3] + t[2]);
     e[10] = p10; e[11] = -1; e[14] = p14;
@@ -501,8 +504,10 @@ static float or2_depth(const float *P)
 
 /* What takes the game's clip space to an eye's, for a kind of draw. */
 static int g_fx_tag;                    /* what is being drawn marks a car (or2_fx.h) */
+static float g_or2_whole[16]; static int g_or2_whole_ok;     /* the world's last one, from the game's camera space */
 static void or2_matrix(int eye, int kind, const float *P, const float *box, float *M)
 {
+    g_or2_whole_ok = 0;
     mat_identity(M);
     if (kind == EYE_PLAIN || kind == EYE_DROP) return;
     const float *lens = g_or2_lens;
@@ -524,6 +529,7 @@ static void or2_matrix(int eye, int kind, const float *P, const float *box, floa
         mat_mul(e, e, g_seat_is_own && g_seat_live ? g_seat_own : g_or2_level);
         float Q[16]; memcpy(Q, P, sizeof Q); Q[14] = or2_depth(P);
         if (!lg_stereo_clip_reprojection(Q, e, M)) mat_identity(M);
+        memcpy(g_or2_whole, e, 64); g_or2_whole_ok = 1;
         return;
     }
     memset(S, 0, sizeof S);
@@ -560,6 +566,44 @@ static void or2_matrix(int eye, int kind, const float *P, const float *box, floa
 }
 
 
+/* The same for the programs, which are more careful with depth. Clip space
+ * holds how far a point is twice over, in z and in w, a tenth of a metre
+ * apart: taking the camera's own space back out of that difference leaves
+ * metres of error a few hundred metres away, another for every vertex. Cliffs
+ * then showed through the waterfall before them in whole triangles. So z is
+ * never looked at: w says how far, the 1 of camera space is put in z's place
+ * (Z: z becomes z * Z[0] + Z[1]), and the eye's depth is made from its own w
+ * in one step (Z[2] * w on top of M's row, which then has only z and w). */
+static void or2_split(int eye, int kind, const float *P, const float *box, float *M, float Z[4])
+{
+    or2_matrix(eye, kind, P, box, M);
+    Z[0] = 1; Z[1] = Z[2] = Z[3] = 0;
+    if (!g_or2_whole_ok || !(P[0] > 0) || !(P[5] > 0)) {
+        if (M[10] == 1 && M[14] == 0) return;       /* as it was */
+        /* a sheet or a glare: its clip w is 1, and the eye's lens is the one or2_frustum made */
+        Z[2] = -g_or2_eye[0]; M[2] = M[6] = M[10] = 0; M[14] = g_or2_eye[1];
+        return;
+    }
+    const float *E = g_or2_whole;
+    for (int r = 0; r < 4; r++) {
+        M[r] = E[r] / P[0]; M[4 + r] = E[4 + r] / P[5];
+        M[8 + r] = E[12 + r];
+        M[12 + r] = (float)(-(double)E[8 + r] + (double)E[r] * P[8] / P[0] + (double)E[4 + r] * P[9] / P[5]);
+    }
+    Z[0] = 0; Z[1] = 1; Z[2] = -g_or2_eye[0];
+    M[2] = M[6] = M[14] = 0; M[10] = g_or2_eye[1];
+}
+
+/* The game lifts what lies flat on something else by glPolygonOffset, in
+ * steps of its own lens' depth. The eyes' lens has other steps. */
+static float g_offset[2], g_offset_now;
+static void or2_offset(int world, const float *P)
+{
+    const float u = world && P[14] < 0 ? g_offset[1] * (g_or2_eye[1] / P[14]) : g_offset[1];
+    if (fabsf(u - g_offset_now) <= 0.001f * fabsf(u)) return;
+    g_offset_now = u; glPolygonOffset(g_offset[0], u);
+}
+
 /* The host's side: the race camera each frame it is used, its usual lens,
  * and whether the headset is showing the world. */
 void stereo_or2_camera(const float view[16]) { memcpy(g_or2_view, view, 64); g_or2_view_frame = g_frame; }
@@ -594,10 +638,17 @@ void stereo_hook_programs(void)
 }
 
 /* The eye matrix in the programs' registers, sent only when it changes. */
-static void or2_registers(const float rows[16])
+static void or2_registers(const float M[16], const float Z[4])
 {
     static float had[16];
     static int sent;
+    const float K = 1048576;            /* over any z there is: where a 1 is wanted in z's place it is this (or2_eye.h) */
+    float rows[16];
+    for (int i = 0; i < 16; i++) rows[i] = M[(i & 3) * 4 + (i >> 2)];
+    rows[8] = Z[2]; rows[9] = 0;        /* by then the eye's w is where x was */
+    if (Z[1] != 0) { rows[2] /= K; rows[6] /= K; rows[14] /= K; rows[10] /= K; rows[11] = K; }
+    else if (Z[2] != 0) { rows[10] = rows[11] / K; rows[11] = K; }
+    else rows[11] = -1e30f;
     if (sent && !memcmp(had, rows, 64)) return;
     memcpy(had, rows, 64); sent = 1;
     for (int i = 0; i < 4; i++) glProgramEnvParameter4fvARB(GL_VERTEX_PROGRAM_ARB, EYE_REG + i, rows + 4 * i);
@@ -608,7 +659,8 @@ static void load_projection(void)
     g_proj_dirty = 0;
     float m[16];
     if (g_or2) {
-        mat_mul(m, g_or2_fixed, g_proj[g_proj_top]);
+        if (g_or2_direct) memcpy(m, g_or2_lensed, 64);      /* the world without a program: straight from camera space */
+        else mat_mul(m, g_or2_fixed, g_proj[g_proj_top]);
     } else
     if (g_mv) view_matrices(g_proj[g_proj_top], m);
     else effective_projection(g_proj[g_proj_top], g_loaded_hud, m);
@@ -1092,7 +1144,7 @@ static void fixed_function_rect_done(void)
  * The game makes 20-30 thousand GL calls a frame; telling them apart by name
  * on every call cost more than the calls. */
 enum {
-    K_OTHER, K_DELETETEX, K_DRAWMULTIELEMENTS, K_DRAWMULTIARRAYS, K_BINDFB, K_VIEWPORT, K_SCISSOR, K_FBTEX2D, K_ACTIVETEX, K_BINDTEX, K_ENABLE, K_DISABLE,
+    K_OTHER, K_DELETETEX, K_DRAWMULTIELEMENTS, K_DRAWMULTIARRAYS, K_BINDFB, K_VIEWPORT, K_SCISSOR, K_FBTEX2D, K_ACTIVETEX, K_BINDTEX, K_ENABLE, K_DISABLE, K_OFFSET,
     K_DRAWARRAYS, K_DRAWELEMENTS, K_DRAWOTHER, K_BEGIN, K_END, K_MATRIXMODE, K_VERTEX,
     K_LOADID, K_LOADMATRIX, K_MULTMATRIX, K_ORTHO, K_ORTHO2D, K_FRUSTUM, K_PERSPECTIVE,
     K_PUSHMATRIX, K_POPMATRIX, K_TRANSLATE, K_SCALE, K_GETINTEGERV, K_GETFLOATV, K_GETOTHER, K_UNMAP, K_CLEAR, K_COPYTEXSUB, K_COPYTEX,
@@ -1197,7 +1249,7 @@ static const Cls *cls(HleId id)
         { "glBindFramebufferEXT", K_BINDFB }, { "glBindFramebuffer", K_BINDFB },
         { "glViewport", K_VIEWPORT }, { "glScissor", K_SCISSOR },
         { "glFramebufferTexture2DEXT", K_FBTEX2D }, { "glFramebufferTexture2D", K_FBTEX2D },
-        { "glActiveTexture", K_ACTIVETEX }, { "glActiveTextureARB", K_ACTIVETEX }, { "glBindTexture", K_BINDTEX },
+        { "glPolygonOffset", K_OFFSET }, { "glActiveTexture", K_ACTIVETEX }, { "glActiveTextureARB", K_ACTIVETEX }, { "glBindTexture", K_BINDTEX },
         { "glEnable", K_ENABLE }, { "glDisable", K_DISABLE },
         { "glDrawArrays", K_DRAWARRAYS }, { "glDrawElements", K_DRAWELEMENTS },
         { "glDeleteTextures", K_DELETETEX },
@@ -2012,6 +2064,12 @@ static int transform_call(CPU *c, HleId id, const char *n)
         if (A32(1) == GL_DEPTH_ATTACHMENT || A32(1) == GL_DEPTH_STENCIL_ATTACHMENT) note_fb_depth(g_game_fb, A32(3));
         return 0;
     }
+    if (k == K_OFFSET && g_or2) {
+        uint32_t b[2] = { A32(0), A32(1) };
+        memcpy(g_offset, b, 8); g_offset_now = g_offset[1];
+        static int told; if (told < 4 && g_offset[1] != 0) { told++; fprintf(stderr, "[3d] frame %u: laid on by %.2f and %.2f steps\n", g_frame, g_offset[0], g_offset[1]); }
+        return 0;
+    }
     if (k == K_ACTIVETEX) { g_active_unit = A32(0); return 0; }
     if (k == K_BINDTEX) {
         unsigned u = g_active_unit - GL_TEXTURE0;
@@ -2081,13 +2139,15 @@ static int transform_call(CPU *c, HleId id, const char *n)
             memcpy(g_or2_lens, P, 64);
             if (!g_vr_world || P[5] > 0.75f) { g_or2_normal[0] = P[0]; g_or2_normal[1] = P[5]; }
         }
-        float M[16], rows[16], fixed[16];
+        float M[16], fixed[16], Z[4];
         or2_matrix(g_eye, kind, P, box, M);
         int program = kind != EYE_PLAIN && glIsEnabled(GL_VERTEX_PROGRAM_ARB);
-        for (int i = 0; i < 16; i++) rows[i] = M[(i & 3) * 4 + (i >> 2)];
-        if (program || kind == EYE_PLAIN) or2_registers(rows);
         if (program) mat_identity(fixed); else memcpy(fixed, M, 64);
+        const int whole = !program && g_or2_whole_ok;
+        if (whole != g_or2_direct || (whole && memcmp(g_or2_whole, g_or2_lensed, 64))) { g_or2_direct = whole; if (whole) memcpy(g_or2_lensed, g_or2_whole, 64); g_proj_dirty = 1; }
+        if (program || kind == EYE_PLAIN) { or2_split(g_eye, kind, P, box, M, Z); or2_registers(M, Z); }
         if (memcmp(fixed, g_or2_fixed, 64)) { memcpy(g_or2_fixed, fixed, 64); g_proj_dirty = 1; }
+        or2_offset(kind == EYE_WORLD && g_vr_world, P);
         if (g_proj_dirty) load_projection();
         if (kind == EYE_WORLD) g_or2_draws[g_eye]++; else g_or2_plain++;
         if (kind == EYE_WORLD && g_vr_world && k == K_DRAWARRAYS) return fx_trim(c, P, program);

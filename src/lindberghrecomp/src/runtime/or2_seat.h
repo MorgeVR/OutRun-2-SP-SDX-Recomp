@@ -377,8 +377,10 @@ static int seat_try(const float *view, float *out)
 static int limb_head_off(void);
 static void seat_clip(float *p10, float *p14)
 {
-    if (!g_seat_live || *p10 >= -1 || *p14 >= 0) return;
-    const float f = *p14 / (*p10 + 1), n = g_seat_live == SEAT_INSIDE && limb_head_off() && g_seat_near > 0.10f ? 0.10f : g_seat_near;   /* no head to cut away */
+    if (*p10 >= -1 || *p14 >= 0) return;
+    /* Four times as far as the game's: its lens ends at a flat wall, which a
+     * turned head sees from aside, and the farthest hills went in and out of it */
+    const float f = 4 * *p14 / (*p10 + 1), n = !g_seat_live ? 0.2f : g_seat_live == SEAT_INSIDE && limb_head_off() && g_seat_near > 0.10f ? 0.10f : g_seat_near;   /* no head to cut away */
     if (!(f > 10)) return;
     *p10 = -(f + n) / (f - n); *p14 = -2 * f * n / (f - n);
 }
