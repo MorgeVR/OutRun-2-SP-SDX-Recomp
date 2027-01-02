@@ -30,7 +30,7 @@ typedef struct {
 static Limb g_limb[LIMB_PIECES];
 static int  g_nlimb, g_limb_head, g_limb_next = -1;
 static unsigned g_limb_turn = ~0u;
-static float g_limb_wheel[16]; static unsigned g_limb_wheel_at = ~0u; static Limb *g_limb_wheel_of;
+static float g_limb_wheel[16]; static unsigned g_limb_wheel_at = ~0u; static Limb *g_limb_wheel_of; static unsigned g_limb_wheel_seen, g_limb_wheel_loose;
 static float g_limb_floor[2][16]; static int g_limb_floor_car = -1, g_limb_floor_state; static float g_limb_knee[2][3];
 static int limb_wrist_near(const float *cam, const float *p, float far_);
 static float g_limb_cam[16]; static unsigned g_limb_cam_at = ~0u;       /* camera to car */
@@ -558,6 +558,15 @@ static void limb_sort(void)
     if (head >= 0 && hands >= 2 && g[head].o[1] > 0.7f) {
         for (int p = 0; p < g[head].n; p++) if (g_limb[g[head].of[p]].role == LIMB_NONE) g_limb[g[head].of[p]].role = LIMB_HEAD;
         g_limb_head = 1;
+    }
+    /* whose arm it is, the picture tells for sure: the driver's are of his head's, wherever the car was thought to be */
+    GLuint hers = 0; for (int i = 0; i < g_nlimb; i++) if (g_limb[i].role == LIMB_LEGS && g_limb[i].seen == last) hers = g_limb[i].tex;       /* unless the two share one */
+    if (g_limb_head) for (int i = 0; i < g_nlimb; i++) if (g_limb[i].role == LIMB_HAND && g_limb[i].seen == last)
+        for (int j = 0; j < g_nlimb; j++) if (g_limb[j].role == LIMB_HEAD && g_limb[j].tex == g_limb[i].tex && g_limb[j].tex != hers) { g_limb[i].person = 0; break; }
+    for (int who = 0; who < 2; who++) {     /* and with both of somebody's met, the one further to the right is the right one */
+        Limb *two[2]; int n = 0;
+        for (int i = 0; i < g_nlimb; i++) if (g_limb[i].role == LIMB_HAND && g_limb[i].seen == last && g_limb[i].person == who) { if (n < 2) two[n] = &g_limb[i]; n++; }
+        if (n == 2 && two[0]->side == two[1]->side) { const int second = two[1]->A[12] > two[0]->A[12]; two[second]->side = 1; two[!second]->side = -1; }
     }
     int old = 0, new_ = 0;                  /* an odd pose can hide who is who: what was known stays */
     for (int i = 0; i < g_nlimb; i++) if (g_limb[i].seen == last) { old += kept[i].role != LIMB_NONE; new_ += g_limb[i].role != LIMB_NONE; }
@@ -1280,7 +1289,7 @@ static int limb_before(CPU *c, const float *P)
     if (glGetVertexAttribiv) { GLint bends = 0; glGetVertexAttribiv(1, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &bends); if (bends) return 0; }
     int i = 0;
     while (i < g_nlimb && !(g_limb[i].count == count && g_limb[i].offset == offset && g_limb[i].vbo == (GLuint)vbo && g_limb[i].ibo == (GLuint)ibo &&
-                            g_limb[i].at == at && g_limb[i].tex == g_tex2d_bound && g_limb[i].mode == mode)) i++;
+                            g_limb[i].at == at && (g_limb[i].tex == g_tex2d_bound || g_limb[i].role == LIMB_WHEEL) && g_limb[i].mode == mode)) i++;
     if (i == g_nlimb) {
         if (g_replaying) return 0;
         if (g_nlimb == LIMB_PIECES) {               /* the one longest gone makes room */
@@ -1295,7 +1304,7 @@ static int limb_before(CPU *c, const float *P)
     }
     Limb *l = &g_limb[i];
     l->seen = g_frame; memcpy(l->A, A, 64);
-    if (l->role == LIMB_WHEEL && g_limb_wheel_of == l) { memcpy(g_limb_wheel, A, 64); g_limb_wheel_at = g_frame; }
+    if (l->role == LIMB_WHEEL && g_limb_wheel_of == l) { memcpy(g_limb_wheel, A, 64); if (g_limb_wheel_at != g_frame) g_limb_wheel_seen++; g_limb_wheel_at = g_frame; if (!g_seat_is_own) g_limb_wheel_loose++; }
     if (l->role && !g_replaying && g_frame - l->read > 150 + (unsigned)i * 7) {  /* another car's piece in the same place? */
         float (*v)[3], (*uv)[2]; int (*t)[3], nv, nt; uint32_t sum = 0;
         l->read = g_frame;
@@ -1431,4 +1440,5 @@ static void limb_turn(void)
     if (g_nlimb && g_frame - g_limb_cam_at > 30) limb_forget();      /* back from a menu: anyone may be in the car */
     seat_unturn(g_seat_pose, g_limb_cam); g_limb_cam_at = g_frame;
     limb_sort();
+    if (g_frame % 600 == 0) { fprintf(stderr, "[limbs] frame %u: the steering wheel was drawn in %u of 600, apart from the cabin in %u\n", g_frame, g_limb_wheel_seen, g_limb_wheel_loose); g_limb_wheel_seen = g_limb_wheel_loose = 0; }
 }

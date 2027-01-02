@@ -442,7 +442,7 @@ static void fx_poll_mark(void)
         g_mark = g_frame; g_marks++;
         fprintf(stderr, "[fx] mark %u: frame %u, race %d, headset world %d, seat %d, car %.3f %.3f %.3f facing %.3f %.3f %.3f\n", g_marks, g_frame, g_or2_race, g_vr_world,
                 g_seat_live, g_seat_pose[12], g_seat_pose[13], g_seat_pose[14], -g_seat_pose[8], -g_seat_pose[9], -g_seat_pose[10]);
-        fprintf(stderr, "[seat] mark: drawn %.3f %.3f %.3f from the place in memory, turned %.3f %.3f %.3f\n", g_seat_fix[12], g_seat_fix[13], g_seat_fix[14], g_seat_fix[8], g_seat_fix[9], g_seat_fix[6]);
+        fprintf(stderr, "[seat] mark: drawn %.3f %.3f %.3f from the place in memory, turned %.3f %.3f %.3f\n", g_seat_slow[12], g_seat_slow[13], g_seat_slow[14], g_seat_slow[8], g_seat_slow[9], g_seat_slow[6]);
     }
     held = down;
 }
