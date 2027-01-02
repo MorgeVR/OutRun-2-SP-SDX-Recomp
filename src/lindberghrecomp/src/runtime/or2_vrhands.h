@@ -11,7 +11,7 @@
 XR_HAND_FUNCS(X)
 #undef X
 
-enum { VA_STICK, VA_TRIGGER, VA_GRIP, VA_A, VA_B, VA_X, VA_Y, VA_MENU, VA_CLICK, VA_POSE, VA_SHAKE, VA_COUNT };
+enum { VA_STICK, VA_TRIGGER, VA_GRIP, VA_A, VA_B, VA_X, VA_Y, VA_MENU, VA_CLICK, VA_CENTRE, VA_POSE, VA_SHAKE, VA_COUNT };
 static struct {
     int loaded, on;
     XrActionSet set; XrAction act[VA_COUNT]; XrPath side[2]; XrSpace space[2];
@@ -49,21 +49,21 @@ static void vh_start(void)
     static const struct { const char *name; XrActionType type; int both; } what[VA_COUNT] = {
         { "stick", XR_ACTION_TYPE_VECTOR2F_INPUT, 1 }, { "pedal", XR_ACTION_TYPE_FLOAT_INPUT, 1 }, { "grip", XR_ACTION_TYPE_FLOAT_INPUT, 1 },
         { "view", XR_ACTION_TYPE_BOOLEAN_INPUT, 0 }, { "start", XR_ACTION_TYPE_BOOLEAN_INPUT, 0 }, { "coin", XR_ACTION_TYPE_BOOLEAN_INPUT, 0 },
-        { "pit_stop", XR_ACTION_TYPE_BOOLEAN_INPUT, 0 }, { "menu", XR_ACTION_TYPE_BOOLEAN_INPUT, 0 }, { "wheel_on_off", XR_ACTION_TYPE_BOOLEAN_INPUT, 0 },
+        { "pit_stop", XR_ACTION_TYPE_BOOLEAN_INPUT, 0 }, { "menu", XR_ACTION_TYPE_BOOLEAN_INPUT, 0 }, { "wheel_on_off", XR_ACTION_TYPE_BOOLEAN_INPUT, 0 }, { "recentre", XR_ACTION_TYPE_BOOLEAN_INPUT, 0 },
         { "hand", XR_ACTION_TYPE_POSE_INPUT, 1 }, { "shake", XR_ACTION_TYPE_VIBRATION_OUTPUT, 1 } };
     static const VhBind touch[] = {
         VH_BOTH(VA_STICK, "input/thumbstick"), VH_BOTH(VA_TRIGGER, "input/trigger/value"), VH_BOTH(VA_GRIP, "input/squeeze/value"),
         { VA_A, VH_R "input/a/click" }, { VA_B, VH_R "input/b/click" }, { VA_X, VH_L "input/x/click" }, { VA_Y, VH_L "input/y/click" },
-        { VA_MENU, VH_L "input/menu/click" }, { VA_CLICK, VH_L "input/thumbstick/click" },
+        { VA_MENU, VH_L "input/menu/click" }, { VA_CLICK, VH_L "input/thumbstick/click" }, { VA_CENTRE, VH_R "input/thumbstick/click" },
         VH_BOTH(VA_POSE, "input/grip/pose"), VH_BOTH(VA_SHAKE, "output/haptic") };
     static const VhBind index[] = {
         VH_BOTH(VA_STICK, "input/thumbstick"), VH_BOTH(VA_TRIGGER, "input/trigger/value"), VH_BOTH(VA_GRIP, "input/squeeze/value"),
         { VA_A, VH_R "input/a/click" }, { VA_B, VH_R "input/b/click" }, { VA_X, VH_L "input/a/click" }, { VA_Y, VH_L "input/b/click" },
-        { VA_CLICK, VH_L "input/thumbstick/click" }, VH_BOTH(VA_POSE, "input/grip/pose"), VH_BOTH(VA_SHAKE, "output/haptic") };
+        { VA_CLICK, VH_L "input/thumbstick/click" }, { VA_CENTRE, VH_R "input/thumbstick/click" }, VH_BOTH(VA_POSE, "input/grip/pose"), VH_BOTH(VA_SHAKE, "output/haptic") };
     static const VhBind motion[] = {
         VH_BOTH(VA_STICK, "input/thumbstick"), VH_BOTH(VA_TRIGGER, "input/trigger/value"), VH_BOTH(VA_GRIP, "input/squeeze/click"),
         { VA_A, VH_R "input/trackpad/click" }, { VA_B, VH_R "input/menu/click" }, { VA_X, VH_L "input/trackpad/click" },
-        { VA_MENU, VH_L "input/menu/click" }, { VA_CLICK, VH_L "input/thumbstick/click" },
+        { VA_MENU, VH_L "input/menu/click" }, { VA_CLICK, VH_L "input/thumbstick/click" }, { VA_CENTRE, VH_R "input/thumbstick/click" },
         VH_BOTH(VA_POSE, "input/grip/pose"), VH_BOTH(VA_SHAKE, "output/haptic") };
     if (!vh.loaded) return;
     XrActionSetCreateInfo si = { XR_TYPE_ACTION_SET_CREATE_INFO };
@@ -119,7 +119,7 @@ static void vh_poll(XrTime at, const float right[2])
             XrActionStateVector2f s = { XR_TYPE_ACTION_STATE_VECTOR2F };
             if (XR_SUCCEEDED(p_xrGetActionStateVector2f(vr.session, &gi, &s)) && s.isActive) { p.stick[h][0] = s.currentState.x; p.stick[h][1] = s.currentState.y; }
         }
-        for (int i = 0; i < 6; i++) if (vh_down(VA_A + i)) p.buttons |= 1u << i;
+        for (int i = 0; i < 7; i++) if (vh_down(VA_A + i)) p.buttons |= 1u << i;
         int there = 0;
         for (int h = 0; h < 2; h++) {
             XrSpaceLocation l = { XR_TYPE_SPACE_LOCATION };

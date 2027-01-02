@@ -880,30 +880,30 @@ static GLuint limb_picture(const Limb *l)
     for (int i = 0; i < INKS; i++) for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) for (int b = 0; b < 3; b++) { const float v = ink[i][b]; px[128 + i / 8 * 32 + y][i % 8 * 32 + x][b] = (unsigned char)(v > 255 ? 255 : v < 0 ? 0 : v); }
     for (int y = 0; y < 64; y++) for (int x = 0; x < 255; x++) {
         const int m = x / 85; const float g = 6.2831853f * (x % 85 - 1) / 83.0f, side = cosf(g), up = sinf(g), v = y < 1 ? 0 : (y - 1) / 61.0f;
-#define NEAR(a, b, w) expf(-((a) - (b)) * ((a) - (b)) / (2 * (w) * (w)))
+#define PAINT_AT(a, b, w) expf(-((a) - (b)) * ((a) - (b)) / (2 * (w) * (w)))
         float dark = 0, red = 0, nail_ = 0;
         if (m != 1) {                   /* a finger: dusk down its sides, creases at the joints, a nail */
             const float j1 = m ? 0.52f : 0.46f, j2 = m ? 0.78f : 0.76f;
             dark = 0.34f * side * side * side * side * (m ? 0.55f : 1) + (up < 0 ? 0.05f : 0);
-            if (up > 0) dark += up * (0.08f * (NEAR(v, j1 - 0.020f, 0.008f) + NEAR(v, j1 + 0.020f, 0.008f)) + 0.06f * NEAR(v, j2, 0.008f)) - 0.05f * up * NEAR(v, j1, 0.05f);
-            else dark += -up * 0.10f * (NEAR(v, j1, 0.010f) + NEAR(v, j2, 0.009f) + NEAR(v, 0.06f, 0.010f));
-            red = 0.5f * NEAR(v, 1, 0.14f) + 0.35f * NEAR(v, j1, 0.06f);
+            if (up > 0) dark += up * (0.08f * (PAINT_AT(v, j1 - 0.020f, 0.008f) + PAINT_AT(v, j1 + 0.020f, 0.008f)) + 0.06f * PAINT_AT(v, j2, 0.008f)) - 0.05f * up * PAINT_AT(v, j1, 0.05f);
+            else dark += -up * 0.10f * (PAINT_AT(v, j1, 0.010f) + PAINT_AT(v, j2, 0.009f) + PAINT_AT(v, 0.06f, 0.010f));
+            red = 0.5f * PAINT_AT(v, 1, 0.14f) + 0.35f * PAINT_AT(v, j1, 0.06f);
             const float across = side / 0.62f, top = (v - 0.88f) / 0.085f;
             if (up > 0) { const float d = across * across * across * across + top * top * top * top; nail_ = d < 0.75f ? 1 : d < 1.1f ? (1.1f - d) / 0.35f : 0; if (d > 1 && d < 1.9f) dark += 0.07f; }
         } else if (up > 0) {            /* the back: a hollow between each two knuckles, sinews up to them */
             const float across = side * 2.05f, between = cosf(3.14159265f * across); const float k = v * v;
-            dark = 0.16f * k * (between > 0 ? between : 0) * (fabsf(side) < 0.8f) - 0.07f * NEAR(v, 0.90f, 0.06f) * (between < 0 ? -between : 0) + 0.10f * fabsf(side * side * side);
-            red = 0.45f * NEAR(v, 0.92f, 0.06f) * (between < 0 ? -between : 0);
+            dark = 0.16f * k * (between > 0 ? between : 0) * (fabsf(side) < 0.8f) - 0.07f * PAINT_AT(v, 0.90f, 0.06f) * (between < 0 ? -between : 0) + 0.10f * fabsf(side * side * side);
+            red = 0.45f * PAINT_AT(v, 0.92f, 0.06f) * (between < 0 ? -between : 0);
         } else {                        /* the palm: redder round its middle, and its lines */
             const float heart = 0.62f + 0.16f * side, head = 0.50f - 0.14f * side, life = 0.34f + 0.40f * (side - 0.15f) * (side - 0.15f);
-            dark = 0.06f * NEAR(v, heart, 0.016f) + 0.06f * NEAR(v, head, 0.016f) + (side > 0 ? 0.08f * NEAR(v, life, 0.014f) : 0) + 0.04f; red = 0.30f;
+            dark = 0.06f * PAINT_AT(v, heart, 0.016f) + 0.06f * PAINT_AT(v, head, 0.016f) + (side > 0 ? 0.08f * PAINT_AT(v, life, 0.014f) : 0) + 0.04f; red = 0.30f;
         }
         for (int b = 0; b < 3; b++) {
             float c = base[b] * (1 - dark) * (b ? 1 - 0.10f * red : 1 + 0.02f * red);
             c += nail_ * 0.75f * ((cuff && l->person == 0 ? base[b] * 1.10f + 5 : ink[INK_NAIL][b]) - c);
             px[192 + y][x][b] = (unsigned char)(c > 255 ? 255 : c < 0 ? 0 : c);
         }
-#undef NEAR
+#undef PAINT_AT
     }
 #ifdef OR2_ES_TEST
     if (getenv("LIMBDUMP")) { char n[64]; snprintf(n, sizeof n, "/tmp/limb_skin_%d.raw", l->role * 10 + l->person); FILE *f = fopen(n, "wb"); fwrite(px, sizeof px, 1, f); fclose(f); }
@@ -1177,7 +1177,7 @@ static int limb_space(const float *P, float *A)          /* the draw's own space
 
 /* The car's own glass, looked through from inside: it must not hide what the
  * game draws after it. Its depth is left out. */
-static int g_glass;
+static int g_glass; static float g_glass_had[4];
 static void glass_before(const float *P)
 {
     GLint from = 0, to = 0; GLboolean writes = 0; float A[16];
@@ -1185,11 +1185,22 @@ static void glass_before(const float *P)
     glGetIntegerv(GL_BLEND_SRC, &from); glGetIntegerv(GL_BLEND_DST, &to);
     if (from != GL_ONE || to != GL_ONE_MINUS_SRC_ALPHA) return;
     glGetBooleanv(GL_DEPTH_WRITEMASK, &writes);
-    if (!writes || !limb_space(P, A) || fabsf(A[12]) > 0.02f || fabsf(A[13]) > 0.06f || fabsf(A[14]) > 0.06f) return;
-    glDepthMask(GL_FALSE); g_glass = 1;
-    static int told; if (!told++) fprintf(stderr, "[seat] frame %u: glass drawn without its depth\n", g_frame);
+    if (!limb_space(P, A) || fabsf(A[12]) > 0.02f || fabsf(A[13]) > 0.06f || fabsf(A[14]) > 0.06f) return;
+    if (writes) glDepthMask(GL_FALSE);
+    g_glass = writes ? 2 : 1;
+    /* its tint and the sky it mirrors are for who looks at the car: from
+     * behind it they are a haze over the road. A trace of both stays */
+    glGetFloatv(GL_BLEND_COLOR, g_glass_had);
+    glBlendColor(0.20f, 0.20f, 0.20f, 0.94f); glBlendFunc(GL_CONSTANT_COLOR, GL_CONSTANT_ALPHA);
+    static int told; if (!told++) fprintf(stderr, "[seat] frame %u: glass drawn clear, without its depth\n", g_frame);
 }
-static void glass_after(void) { if (g_glass) { glDepthMask(GL_TRUE); g_glass = 0; } }
+static void glass_after(void)
+{
+    if (!g_glass) return;
+    if (g_glass == 2) glDepthMask(GL_TRUE);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); glBlendColor(g_glass_had[0], g_glass_had[1], g_glass_had[2], g_glass_had[3]);
+    g_glass = 0;
+}
 
 /* Before a piece of the world is drawn: 1 leaves it out. */
 static int limb_before(CPU *c, const float *P)

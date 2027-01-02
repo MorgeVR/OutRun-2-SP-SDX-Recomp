@@ -27,9 +27,10 @@ int  stereo_hands(void);                 /* hands and feet drawn */
 typedef struct {
     int live, hands;                    /* there; both seen */
     float gas, brake, grip[2], stick[2][2], hand[2][3], right[2];   /* left, right; right: the head's, x and z */
-    unsigned buttons;                   /* A, B, X, Y, menu, left stick */
+    unsigned buttons;                   /* A, B, X, Y, menu, left stick, right stick */
 } LgVrPad;
 int  stereo_vr_pad(LgVrPad *out);
+void stereo_vr_centre(void);            /* where the head is now is the middle */
 void stereo_vr_shake(float left, float right);
 void host_vr_pressed(unsigned buttons, int way);
 int  stereo_rumble(void);

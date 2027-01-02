@@ -3,8 +3,9 @@
  * Held like a wheel they steer, when that is switched on. For the rest a
  * streaming app may already turn them into a pad, and then every press would
  * count twice: a press the pad shows as well says so. When no pad follows
- * them they are the pad: left stick, triggers, A view, B start, X coin, Y and
- * the menu button Pit stop, the right stick and the grips for gears.
+ * them they are the pad, with OutRun 2006's buttons (or2_vrguide.h has them as
+ * a picture): left stick, triggers, grips for gears, A and Y view, Y held the
+ * seat, X coin, B start, and in a race Pit stop, as is the menu button.
  * The right stick to the side changes the track either way. */
 static LgVrPad vrPad;
 static int vrLive,vrUsed,vrPads,vrMirror=-1;     /* the pad repeats them: 1 yes, 0 no, -1 not seen yet */
@@ -73,18 +74,39 @@ static void vrpad_poll(void){
   if(current.sensitivity!=100)vrSteer=(x<0?-1:1)*powf(fabsf(vrSteer),100.f/current.sensitivity);
  }
 }
+/* Y: let go again it is the next view; held it gives the right stick to the
+   seat, and with the right grip that goes ahead and back. */
+static int vrSeatHeld,vrViewNext;
+static void vrpad_view(void){
+ static int moved,centre;const int mine=vrLive&&vrOwn&&inRace()&&!g_pause_requested,y=mine&&(vrPad.buttons&8),c=vrLive&&(vrPad.buttons&64);
+ if(c&&!centre&&!g_pause_requested){stereo_vr_centre();fprintf(stderr,"[vr] recentred by the right stick\n");}
+ centre=c;
+ if(vrViewNext>0)vrViewNext--;
+ if(y&&!vrSeatHeld){vrSeatHeld=1;moved=0;}
+ if(!vrSeatHeld)return;
+ if(y&&stereo_vr_world()){
+  const float sx=vrPad.stick[1][0],sy=vrPad.stick[1][1],ax=fabsf(sx),ay=fabsf(sy),most=fmaxf(ax,ay);
+  if(most>.3f){
+   int view;float at[3],d[3]={0,0,0};stereo_seat_get(&view,at);
+   const float by=copysignf((most-.3f)/.7f,ax>ay?sx:sy)*(view?.2f:.8f)/60;      /* metres a second */
+   if(vrPad.grip[1]>.5f){if(ay>=ax)d[2]=-by;}else if(ax>ay)d[0]=by;else d[1]=by;
+   stereo_seat_move(d);moved=1;
+  }
+ }
+ if(!y){vrSeatHeld=0;if(moved)stereo_seat_keep();else if(mine)vrViewNext=3;}
+}
 static int vrDrives(void){return vrLive&&(vrOwn||stereo_wheel());}
 /* cabinet bits; the coin apart */
 static unsigned vrpad_bits(int *coin){
  unsigned b=0;*coin=0;
  if(!vrDrives())return 0;
- if(vrPad.stick[1][1]>.6f)b|=CAB_P1_UP;
- if(vrPad.stick[1][1]< -.6f)b|=CAB_P1_DOWN;
+ if(!vrSeatHeld&&vrPad.stick[1][1]>.6f)b|=CAB_P1_UP;
+ if(!vrSeatHeld&&vrPad.stick[1][1]< -.6f)b|=CAB_P1_DOWN;
  if(!vrOwn)return b;
- if(!stereo_wheel()&&vrPad.grip[1]>.6f)b|=CAB_P1_UP;
- if(!stereo_wheel()&&vrPad.grip[0]>.6f)b|=CAB_P1_DOWN;
- if(vrPad.buttons&1)b|=CAB_P1_TRIGGER;
- if(vrPad.buttons&2)b|=CAB_P1_START;
+ if(!vrSeatHeld&&vrPad.grip[1]>.6f)b|=CAB_P1_UP;
+ if(vrPad.grip[0]>.6f)b|=CAB_P1_DOWN;
+ if((vrPad.buttons&1)||vrViewNext)b|=CAB_P1_TRIGGER;
+ if((vrPad.buttons&2)&&!inRace())b|=CAB_P1_START;
  *coin=(vrPad.buttons&4)!=0;
  return b;
 }
@@ -112,6 +134,10 @@ void host_vr_pressed(unsigned buttons,int way){
  static const int button[]={SDL_CONTROLLER_BUTTON_A,SDL_CONTROLLER_BUTTON_B,SDL_CONTROLLER_BUTTON_X,SDL_CONTROLLER_BUTTON_Y,SDL_CONTROLLER_BUTTON_START};
  static const int dpad[]={0,SDL_CONTROLLER_BUTTON_DPAD_UP,SDL_CONTROLLER_BUTTON_DPAD_DOWN,SDL_CONTROLLER_BUTTON_DPAD_LEFT,SDL_CONTROLLER_BUTTON_DPAD_RIGHT};
  if(!vrOwn)return;
+ if(!g_pause_requested&&inRace()){              /* B is Pit stop there, and Y the view */
+  if(buttons&2)buttons|=16;
+  buttons&=~10u;
+ }
  SDL_Event e;
  for(int i=0;i<6;i++){
   int k=i<5?(buttons>>i&1?button[i]:-1):way?dpad[way]:-1;

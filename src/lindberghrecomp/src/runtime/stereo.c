@@ -564,6 +564,7 @@ static void or2_matrix(int eye, int kind, const float *P, const float *box, floa
  * and whether the headset is showing the world. */
 void stereo_or2_camera(const float view[16]) { memcpy(g_or2_view, view, 64); g_or2_view_frame = g_frame; }
 int stereo_vr_world(void) { return g_vr_world; }
+void stereo_vr_centre(void) { vr.recentre = 1; }
 void stereo_or2_lens(float *x, float *y) { *x = g_or2_normal[0]; *y = g_or2_normal[1]; }
 
 static void GLAPIENTRY or2_load_program(GLenum target, GLuint id, GLsizei n, const GLubyte *text)

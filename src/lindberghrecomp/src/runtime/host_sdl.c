@@ -591,12 +591,13 @@ static void pad_poll(void)
     unsigned held = 0;
     if(!split_id){
         int coin;vrpad_poll();
+        vrpad_view();
         unsigned b=vrpad_bits(&coin);
         held|=b|(driver_id()?as_p2(b):0);
         if(coin&&!vr_coin)g_cab.coins[0]++;
         vr_coin=coin;
         static int turned;
-        const float *s=vrPad.stick[1];int side=vrDrives()&&fabsf(s[0])>(turned?.35f:.7f)&&fabsf(s[1])<.6f?s[0]>0?1:-1:0;
+        const float *s=vrPad.stick[1];int side=vrDrives()&&!vrSeatHeld&&fabsf(s[0])>(turned?.35f:.7f)&&fabsf(s[1])<.6f?s[0]>0?1:-1:0;
         if(side&&!turned&&inRace()&&!g_pause_requested){
             int now=or2_request>=0&&or2_request<15?or2_request:radioLive(),n=15+fileCount;
             tuneTrack(now<0||now>=n?side>0?0:n-1:(now+side+n)%n);
@@ -2568,6 +2569,7 @@ static void pause_quad(float x, float y, float w, float h, int flip)
     glTexCoord2f(0, 1-flip); glVertex2f(x, y+h);
     glEnd();
 }
+#include "or2_vrguide.h"
 
 /* The GDI panel is opaque and stored top-down. Copy it directly on AMD,
    independently of the game's legacy texture combiners and ARB programs.
@@ -2648,6 +2650,7 @@ static void pause_draw(PauseMenu *menu)
     if(menu->settings_page==3){
         trophy_gallery_draw(menu,w,h);sinden_border_draw(w,h);pausePresent(w,h);return;
     }
+    if(vrGuide){vrguide_draw(w,h);pausePresent(w,h);return;}
     float scale = fminf(w / 960.0f, h / 650.0f);
     glBindTexture(GL_TEXTURE_2D, menu->panel);
     glColor3f(1, 1, 1);
@@ -2812,6 +2815,7 @@ static int hotd4_pause_loop(int w, int h)
                 }
                 fprintf(stderr,"[ui] %c page=%d row=%d listen=%d sc=%d\n",k,page,row,orListen,e.key.keysym.scancode);
             }else if(!SDL_WaitEventTimeout(&e,(page==INPUT_TEST||page==INPUT_CAL)?35:80)){if(pair)split_wait_peer();continue;}
+            if(vrGuide&&(e.type==SDL_KEYDOWN||e.type==SDL_CONTROLLERBUTTONDOWN||e.type==SDL_MOUSEBUTTONDOWN)){vrGuide=0;pause_panel(&menu);pause_draw(&menu);continue;}
             int select=0,back=0,move=0,delta=0,redraw=0;
             if(e.type==SDL_QUIT || (e.type==SDL_WINDOWEVENT && e.window.event==SDL_WINDOWEVENT_CLOSE)){action=MAIN_MENU;break;}
             if(wtActive&&e.type==SDL_KEYDOWN&&e.key.keysym.sym==SDLK_F8){
@@ -2919,6 +2923,7 @@ static int hotd4_pause_loop(int w, int h)
                     else if(kind==X_HANDS&&(select||delta))stereo_hands_set(!stereo_hands());
                     else if(kind==X_WHEEL&&(select||delta))stereo_wheel_set(!stereo_wheel());
                     else if(kind==X_SHAKE&&(select||delta))stereo_rumble_set(!stereo_rumble());
+                    else if(kind==X_GUIDE&&select)vrGuide=1;
                     else if(kind==X_LOCK&&(select||delta)){int a=stereo_wheel_lock()+10*d;stereo_wheel_lock_set(a>270?30:a<30?270:a);}
                     else if(kind==X_DEPTH&&(select||delta)){int p=(stereo_strength()+5)/10*10+10*d;stereo_strength_set(p>200?0:p<0?200:p);}
                     select=delta=0;
